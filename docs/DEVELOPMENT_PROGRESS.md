@@ -1,6 +1,6 @@
 # Post Bubi 開發進度
 
-最後整理日期：2026-10-20
+最後整理日期：2026-11-05
 
 本文只記錄目前可用狀態、驗證方式與已知限制。歷史異動由 Git commit 保存，不在此重複累積逐輪開發日誌。
 
@@ -14,7 +14,7 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 | 單一 executable JAR | 完成 | UI、TBConvert、CodeTable 均包含於 JAR |
 | H2 持久化 | 完成 | Workspace 整合測試 |
 | Collection / Folder / Request | 完成 | CRUD、Collection 排序與改名、跨 Collection Request 移動、複製、刪除整合測試 |
-| HTTP request | 完成 | GET/POST、headers、body、form-data、history、timeout 與取消整合測試 |
+| HTTP request | 完成，Raw Headers 待 Windows 實機驗收 | GET/POST、headers 與 Raw 批次匯入、body、form-data、history、timeout 與取消整合測試 |
 | gRPC unary | 完成 | reflection、本機 proto、timeout、取消與可選 `payload.data` UTF-8 Base64 編碼整合測試 |
 | gRPC BUR | 自動化完成，TOTA BOX 待真實目標驗收 | MCS / TOTA BOX、可選 TCPIP packed BCD 長度、preview、單次 / 三種 Batch、TBConvert、內建 CodeTable 與取消機制 |
 | Proto 管理 | 完成 | upload、list、inspect、ZIP import/export 測試 |
@@ -33,6 +33,8 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 | 一般 gRPC BUR Response（B） | 還原完成，待使用者驗收 | `charsets=BUR` Base64 bytes → TBConvert UTF-8、Body 回填與原始值 tooltip、Decoded 個別錯誤、Batch 保存 |
 
 ## 下一階段
+
+2026-11-05 已完成 HTTP Raw Headers 批次匯入，操作與解析政策見 `HTTP_RAW_HEADERS.md`。已驗證前端解析 / 預覽 / 合併及取代、保存、排序、真實 HTTP / Batch / Bash cURL 與 Request ZIP，並修正 cURL 空值 Header 被當作刪除的問題。後端 63 項、前端 69 項、瀏覽器 38 組通過，正式單一 JAR 已重建；下一步為使用者以實際瀏覽器 Raw 內容驗收，Windows 原生剪貼簿與 PowerShell 執行仍待確認。使用者已授權此次 commit 並推送至所有 remote（`origin`、`bt`）；後續新異動仍需另外取得同意，不修改或提交 `fsap-gateway/`。
 
 2026-10-20 已完成 TOTA BOX 電文及可選 TCPIP 長度自動更新，規格與 A98 / A99 FIX 設定步驟見 `GRPC_BUR_COMPOSER_FEATURE.md`。已驗證單次 / 三種 Batch、保存 / 複製 / Request ZIP、Environment、舊 MCS 相容與正式 JAR；下一步由使用者建立兩筆測案，驗收真實 Gateway / Runtime 的請求與回應。兩份 FIX notebook 本身亦記錄 CANCEL，此次不宣稱修復回程。Windows / 真實目標仍待確認；使用者已授權此次 commit 並推送至 `origin`、`bt`，後續新異動仍需另外取得同意，不修改或提交使用者加入的 `fsap-gateway/`。
 
@@ -73,6 +75,7 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 - GET、POST、PUT、PATCH、DELETE。
 - Query params。
 - 多列 header key/value、啟用切換、可見拖曳把手與放置提示排序；可由標題旁圖示收合且偏好保存在 browser local storage；列數過多時只有清單內捲動、新增按鈕保持可見，Response Body 不會被推離工作台。
+- Headers 標題列提供 ClipboardPaste icon，貼上瀏覽器 Request Headers Raw 後先預覽，有效 / 略過 / 錯誤分開顯示；可合併（同名不分大小寫，以新資料為準）或取代全部，保留輸入順序、重複名稱與空值。HTTP 偽標頭及 Host / framing / 連線 / Accept-Encoding 等由 client 管理的欄位略過並顯示原因。非法列禁止整批匯入，取消不改資料，確認後只更新未儲存編輯器；完整政策見 `HTTP_RAW_HEADERS.md`。
 - none、JSON、raw、x-www-form-urlencoded、multipart form-data。
 - File upload 與 form-data file reference。
 - Timeout 預設 30 秒，可於 Settings 調整為 1 至 300 秒；redirect、忽略 SSL certificate verification。
@@ -82,6 +85,7 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 - 已儲存 HTTP Request 的 Batch 歷程可匯出目前選取 Run 為 UTF-8 BOM CSV，包含每筆項目的 HTTP 結果與保存的 response preview；可清除目前 Request 的所有已完成 Run，進行中的批次會保留。
 - HTTP 工具列提供 cURL icon，可產生 Bash/zsh 或 PowerShell 指令並複製到剪貼簿。輸出保留啟用中的 Params、Headers 排序、redirect、HTTPS 憑證設定、timeout 與 Body；form-data file 使用 `@/path/to/file` placeholder。
 - cURL 預設保留 `{{variable}}`；若輸出含模板，畫面會提示 Linux shell 不會自動替換，必須套用目前 Environment 或自行替換後才能執行。套用 Environment 時會提示可能包含敏感值。產生與複製完全在瀏覽器內進行，不寫入後端 log、History 或 Batch Result。
+- cURL 空值 Header 使用 `Name;`，避免 `Name:` 被 curl 當成移除欄位；Bash 與 PowerShell 格式共用，已用本機接收端實際驗證 Bash 與 HTTP 直接送出的空值一致。
 - 新建 HTTP Request 預設略過 HTTPS 憑證驗證；已保存 Request 保留原設定。
 - 執行紀錄與歷史 request 載入。
 
@@ -157,6 +161,13 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 - 匯入名稱重複的 Environment 會新增副本，不覆蓋既有資料。
 
 ## 自動化測試
+
+2026-11-05 HTTP Raw Headers 驗證（目前程式）：
+
+- 後端全套 63 項通過，前端全套 69 項通過；新增 8 項 Raw 解析 / 合併測試及 1 項 cURL 空值格式測試，既有實際 Bash 傳輸測試亦補驗空值 Header。涵蓋 CRLF / LF / CR、BOM、HTTP request line、Cookie / Bearer / 引號 / 冒號值、重複 / 空值、模板、協定 / client 管理欄位略過、錯誤行號與控制字元、500 筆不截斷、合併 / 取代不改來源。
+- `tests/raw-headers.e2e.mjs` 7 組通過：原生瀏覽器剪貼簿貼上、預覽與略過、非法列整批阻擋、收合入口、焦點與 Escape、取消後草稿清除、合併 / 取代、未儲存狀態、拖曳排序、送出前自動儲存、重新整理、Environment 與 Request ZIP。真實本機 HTTP、Bash cURL 與 2 筆 Batch 均確認順序、重複 Header、Cookie、Authorization、空值、disabled 與模板解析一致。
+- 既有工作台 10 組、欄位規則 8 組、送出前準備 7 組及 TOTA BOX 6 組亦通過；合計 38 組，零 browser error。已檢查 1440 / 390 / 375px、Light / Dark、120 筆長輸入與預覽，對話框內捲動、確認按鈕可達且無水平溢位；灰底拖選放開不關閉，完整點擊才關閉。
+- 單一 JAR 以 `:post-bubi-api:bootJar --offline` 成功重建；僅前端與文件異動，Java / API / H2 / ZIP schema、函式庫版本及離線依賴不變。測試僅使用獨立 H2、假 Token 與本機接收端，不向外部系統發送、不修改既有測案。Windows 實機剪貼簿與 PowerShell 仍待使用者驗收；此次提交與推送已取得使用者授權。
 
 2026-10-20 TOTA BOX 擴充驗證（目前程式）：
 
@@ -435,6 +446,8 @@ Gradle 會把它們放入 executable JAR。`data/proto/` 是開發與 proto impo
 9. 貼上壓縮、Tab 或含 `\\u` escape 的 JSON，不切出 Body 即選取複製，並以長 JSON 捲到底部重試；規則及 Base64 標示不可讓原文錯位。HTTP 啟用規則後產生 cURL，確認加 1 / 今日 DD 已套用；含變數的目標需先勾選套用 Environment 才能複製。
 
 10. 依 `GRPC_BUR_COMPOSER_FEATURE.md` 建立 A98 / A99 TOTA BOX 測案，確認 35 字元 Label、Text 不補到 151、Preview 為 68 / 59 bytes、開關前後長度欄位差異與保存 / Batch 行為。使用對應的 proto / host / port；若仍出現 CANCEL，提供 Gateway 同筆 Runtime Response 與 exception，不以反覆重送代替回程調查。
+
+11. HTTP Headers 標題列按剪貼簿 icon，貼上瀏覽器 Request Headers Raw，確認 Cookie / Bearer 等值、略過原因與行號；分別測試合併及取代、取消不改值、匯入後未儲存提示、保存與送出。Windows 原生貼上及 PowerShell cURL 執行仍待實機驗收，測試 Token 不可直接分享或匯出給無權限者。
 
 ## 維護規則
 

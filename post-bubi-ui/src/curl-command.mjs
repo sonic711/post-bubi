@@ -11,7 +11,8 @@ export function buildCurlCommand(payload, shell) {
     if (header?.enabled === false || !header?.name) {
       continue
     }
-    parts.push(`--header ${quoteCurlArgument(`${header.name}: ${header.value || ''}`, shell)}`)
+    const value = header.value || ''
+    parts.push(`--header ${quoteCurlArgument(value === '' ? `${header.name};` : `${header.name}: ${value}`, shell)}`)
   }
 
   if (payload.followRedirects) {

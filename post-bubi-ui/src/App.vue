@@ -496,6 +496,10 @@
                 :aria-expanded="headersExpanded"
                 @click="toggleHeadersPanel"
               ><ChevronDown :size="17" :class="{ collapsed: !headersExpanded }" aria-hidden="true" /></button>
+              <button class="icon-action-button raw-headers-trigger" type="button" title="匯入 Raw Headers" aria-label="匯入 Raw Headers"
+                :disabled="sending || saving || preparingRequest || batchStarting" @click="openRawHeadersImport">
+                <ClipboardPaste :size="17" aria-hidden="true" />
+              </button>
             </div>
             <div v-if="headersExpanded" class="key-value-editor">
               <div class="key-value-scroll">
@@ -1057,6 +1061,50 @@
         </footer>
       </section>
     </div>
+    <div v-if="showRawHeadersImport" class="modal-backdrop" @pointerdown="trackModalBackdropPointerDown" @pointerup.self="dismissModalOnBackdropPointerUp($event, closeRawHeadersImport)">
+      <section v-workspace-dialog="closeRawHeadersImport" class="raw-headers-modal" role="dialog" aria-modal="true" aria-labelledby="raw-headers-title">
+        <header class="environment-modal-head">
+          <h2 id="raw-headers-title">匯入 Raw Headers</h2>
+          <button class="icon-action-button" type="button" title="關閉" aria-label="關閉" @click="closeRawHeadersImport"><X :size="18" aria-hidden="true" /></button>
+        </header>
+        <div class="raw-headers-content">
+          <label class="environment-name-field">
+            Raw Headers
+            <textarea v-model="rawHeadersText" class="raw-headers-input" aria-label="Raw Headers" data-dialog-autofocus
+              spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Accept: application/json&#10;Authorization: Bearer ..."></textarea>
+          </label>
+          <div class="raw-headers-mode" role="group" aria-label="Header 匯入方式">
+            <label><input v-model="rawHeadersMode" type="radio" value="merge" />合併</label>
+            <label><input v-model="rawHeadersMode" type="radio" value="replace" />取代全部</label>
+            <span v-if="rawHeadersMode === 'replace'" class="raw-headers-replace-warning">將取代目前 {{ rawHeadersExistingCount }} 筆</span>
+          </div>
+          <div class="raw-headers-counts" aria-live="polite" aria-atomic="true">
+            <span>有效 {{ rawHeadersPreview.headers.length }}</span>
+            <span>略過 {{ rawHeadersPreview.ignored.length }}</span>
+            <span :class="{ 'raw-headers-error': rawHeadersPreview.errors.length }">錯誤 {{ rawHeadersPreview.errors.length }}</span>
+          </div>
+          <ul v-if="rawHeadersPreview.errors.length" class="raw-headers-errors" role="alert">
+            <li v-for="error in rawHeadersPreview.errors" :key="error.line">第 {{ error.line }} 列：{{ error.message }}</li>
+          </ul>
+          <details v-if="rawHeadersPreview.ignored.length" class="raw-headers-skipped">
+            <summary>略過 {{ rawHeadersPreview.ignored.length }} 筆</summary>
+            <ul><li v-for="entry in rawHeadersPreview.ignored" :key="entry.line">第 {{ entry.line }} 列 · {{ entry.name }} · {{ entry.reason }}</li></ul>
+          </details>
+          <div v-if="rawHeadersPreview.headers.length" class="raw-headers-preview" aria-label="Header 匯入預覽">
+            <table>
+              <thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>
+              <tbody><tr v-for="(header, index) in rawHeadersPreview.headers" :key="index"><td>{{ header.name }}</td><td>{{ header.value }}</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <footer class="collection-rename-actions">
+          <button class="secondary-button" type="button" @click="closeRawHeadersImport">取消</button>
+          <button class="primary-button" type="button" :disabled="!canImportRawHeaders" @click="importRawHeaders">
+            <Check :size="16" aria-hidden="true" />{{ rawHeadersMode === 'replace' ? '取代全部' : '匯入' }} {{ rawHeadersPreview.headers.length }} 筆
+          </button>
+        </footer>
+      </section>
+    </div>
     <div v-if="showCurlDialog" class="modal-backdrop" @pointerdown="trackModalBackdropPointerDown" @pointerup.self="dismissModalOnBackdropPointerUp($event, closeCurlDialog)">
       <section v-workspace-dialog="closeCurlDialog" class="curl-modal" role="dialog" aria-modal="true" aria-labelledby="curl-dialog-title">
         <header class="environment-modal-head">
@@ -1176,9 +1224,11 @@ import {
   ArrowDownToLine,
   Binary,
   Braces,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
   Copy,
   Download,
   Eye,
@@ -1214,6 +1264,7 @@ import {
 import { buildCurlCommand as createCurlCommand, hasCurlTemplateVariables } from './curl-command.mjs'
 import { formatJsonSource, renderJsonSource, utf8SourceRanges } from './json-source.mjs'
 import { prepareFieldRuleDispatch } from './request-preparation.mjs'
+import { combineRawHeaders, parseRawHeaders } from './raw-headers.mjs'
 import postBubiLogo from './assets/post-bubi-logo.png'
 import { copyText, filterCollections, handleTabKeydown, workspaceDialog as vWorkspaceDialog } from './workspace-ui.mjs'
 
@@ -1260,6 +1311,10 @@ const environmentCopyName = ref('')
 const copyingEnvironment = ref(false)
 const showBatchRunner = ref(false)
 const showCurlDialog = ref(false)
+const showRawHeadersImport = ref(false)
+const rawHeadersText = ref('')
+const rawHeadersMode = ref('merge')
+let rawHeadersRequestId = null
 const curlShell = ref('bash')
 const curlResolveVariables = ref(false)
 const batchMode = ref('CONCURRENCY')
@@ -1522,6 +1577,10 @@ const curlPreview = computed(() => {
 
 const curlTemplateWarning = computed(() => !curlResolveVariables.value
   && hasCurlTemplateVariables(curlPreview.value.command))
+
+const rawHeadersPreview = computed(() => parseRawHeaders(showRawHeadersImport.value ? rawHeadersText.value : ''))
+const canImportRawHeaders = computed(() => rawHeadersPreview.value.headers.length > 0 && !rawHeadersPreview.value.errors.length)
+const rawHeadersExistingCount = computed(() => headerRows.value.filter((row) => row.name.trim()).length)
 
 const selectedBatchItem = computed(() => {
   return batchItems.value.find((item) => item.id === selectedBatchItemId.value) || null
@@ -4464,6 +4523,32 @@ function newFormDataPart() {
 
 function nextFormDataId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function openRawHeadersImport() {
+  if (requestType.value !== 'HTTP') return
+  rawHeadersText.value = ''
+  rawHeadersMode.value = 'merge'
+  rawHeadersRequestId = selectedRequestId.value
+  showRawHeadersImport.value = true
+}
+
+function closeRawHeadersImport() {
+  showRawHeadersImport.value = false
+  rawHeadersText.value = ''
+  rawHeadersMode.value = 'merge'
+  rawHeadersRequestId = null
+}
+
+function importRawHeaders() {
+  if (!showRawHeadersImport.value || !canImportRawHeaders.value || requestType.value !== 'HTTP'
+    || selectedRequestId.value !== rawHeadersRequestId) return
+  const incoming = rawHeadersPreview.value.headers.map((row) => newNameValueRow(row.name, row.value))
+  headerRows.value = combineRawHeaders(headerRows.value, incoming, rawHeadersMode.value)
+  if (!headersExpanded.value) toggleHeadersPanel()
+  endHeaderDrag()
+  workspaceStatus.value = `已匯入 ${incoming.length} 筆 Header`
+  closeRawHeadersImport()
 }
 
 function addHeaderRow() {

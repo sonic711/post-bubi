@@ -37,6 +37,7 @@ test('Bash cURL 可傳送含 query、排序 header 與多行 JSON body 的 Reque
         { name: 'Content-Type', value: 'application/json' },
         { name: 'X-First', value: 'alpha' },
         { name: 'X-Second', value: 'beta' },
+        { name: 'X-Empty', value: '' },
       ],
       ignoreSslVerification: false,
       method: 'POST',
@@ -54,6 +55,9 @@ test('Bash cURL 可傳送含 query、排序 header 與多行 JSON body 的 Reque
     assert.equal(received.url, '/echo?fixed=yes&existing=updated%20value')
     assert.equal(received.body, body)
     assertHeaderOrder(received.headers, 'content-type', 'x-first', 'x-second')
+    const emptyIndex = received.headers.indexOf('X-Empty')
+    assert.ok(emptyIndex >= 0)
+    assert.equal(received.headers[emptyIndex + 1], '')
   } finally {
     await close(server)
   }
@@ -75,6 +79,13 @@ test('PowerShell 使用 curl.exe，並以 PowerShell 單引號規則跳脫字串
 test('可辨識未解析的 Environment 模板', () => {
   assert.equal(hasCurlTemplateVariables('https://{{host}}/api'), true)
   assert.equal(hasCurlTemplateVariables('https://example.test/api'), false)
+})
+
+test('Bash 與 PowerShell 以分號語法送出空值 Header 而非移除 Header', () => {
+  for (const shell of ['bash', 'powershell']) {
+    const command = buildCurlCommand({ url: 'http://example.test', headers: [{ name: 'X-Empty', value: '' }] }, shell)
+    assert.match(command, /--header 'X-Empty;'/)
+  }
 })
 
 test('Bash cURL 實際送出套用規則的 JSON，且不改寫保存內容', async () => {

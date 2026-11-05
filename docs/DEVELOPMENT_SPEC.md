@@ -191,6 +191,8 @@ gRPC 與 gRPC BUR 的 Port editor 必須接受數字或 `{{variable}}`；Environ
 
 ## 5. HTTP 功能規格
 
+HTTP Headers 支援從瀏覽器複製的 Raw 文字批次匯入。2026-11-05 起依 [HTTP_RAW_HEADERS.md](HTTP_RAW_HEADERS.md) 實作解析預覽、合併 / 取代、錯誤行號、協定 / 連線欄位略過，以及未儲存、保存 / ZIP / 單次 / Batch / cURL 相容；此功能僅前端、不新增 API 或 H2 schema。
+
 ### 5.1 Request
 
 HTTP 第一版必須支援：
@@ -277,6 +279,7 @@ HTTP Request editor 必須提供 cURL 匯出與複製功能，第一版只產生
 
 - 支援 Bash/zsh 與 Windows PowerShell 兩種輸出格式；PowerShell 必須使用 `curl.exe`，避免使用 PowerShell 的 `curl` alias。
 - 指令必須包含 method、完整 URL 與啟用中的 query params/header，並維持 header 原本排序。
+- 空值 Header 必須輸出 `--header 'Name;'`（Bash / PowerShell 共用），避免被 curl 視為刪除該欄位；與 HTTP 直接發送的空字串行為一致。
 - `followRedirects` 必須轉為 `--location`；`ignoreSslVerification` 必須轉為 `--insecure`；timeout 必須轉為 `--max-time`。
 - JSON、raw、`x-www-form-urlencoded` 必須轉為相應的 `--data`；`form-data` 必須轉為 `-F`。
 - JSON 的 cURL Body 必須先套用目前啟用的 HTTP 欄位規則（單次加 1 / 台灣今日 DD / 僅標示），Environment 解析先於規則；目標含未解析模板、規則無效或溢位時顯示錯誤並禁止複製。轉換在瀏覽器進行，不更動保存 Body；整數不得因 JavaScript Number 失去精度。

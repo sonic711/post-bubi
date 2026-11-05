@@ -85,7 +85,7 @@ export const workspaceDialog = {
     const focusable = () => [...element.querySelectorAll('button, input, select, textarea, [tabindex="0"]')]
       .filter((node) => !node.disabled && node.getClientRects().length)
     element.tabIndex = -1
-    const frame = requestAnimationFrame(() => (focusable()[0] || element).focus())
+    const frame = requestAnimationFrame(() => (element.querySelector('[data-dialog-autofocus]') || focusable()[0] || element).focus())
     const onKeydown = (event) => {
       if (event.key === 'Escape') {
         event.preventDefault()
