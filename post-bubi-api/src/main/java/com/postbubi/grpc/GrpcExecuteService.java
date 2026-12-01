@@ -241,9 +241,8 @@ public class GrpcExecuteService {
         return fixedWidthCodec.inspect(request, request.body());
     }
 
-    public GrpcFixedWidth fixedWidthPreset() {
-        return fixedWidthCodec.preset();
-    }
+    public GrpcFixedWidth fixedLabel() { return fixedWidthCodec.fixedLabel(); }
+    public GrpcFixedWidth migrateLabel(GrpcFixedWidth config) { return fixedWidthCodec.migrateLabel(config); }
 
     private String prepareRequestBody(GrpcExecuteRequest request) {
         String body = prepareFieldRuleBody(request);

@@ -1,6 +1,6 @@
 <template>
-  <a class="skip-link" href="#request-editor">跳到請求工作區</a>
-  <main class="workspace" :style="workspaceStyle" :class="{ 'mobile-nav-open': mobileNavigationOpen }">
+  <a class="skip-link" :href="formatPage ? '#format-manager' : '#request-editor'" @click.prevent="focusActiveWorkspace">{{ formatPage ? '跳到組包格式' : '跳到請求工作區' }}</a>
+  <main class="workspace" :style="workspaceStyle" :class="{ 'mobile-nav-open': mobileNavigationOpen, 'show-format-page': formatPage }">
       <header class="app-header">
         <button class="icon-action-button mobile-nav-toggle" type="button" title="開啟工作區導覽" aria-label="開啟工作區導覽" :aria-expanded="mobileNavigationOpen" aria-controls="workspace-sidebar" @click="mobileNavigationOpen = !mobileNavigationOpen"><PanelLeft :size="20" aria-hidden="true" /></button>
         <div class="brand" aria-label="Post Bubi" translate="no">
@@ -10,6 +10,10 @@
             <span>API WORKSPACE</span>
           </div>
         </div>
+        <nav class="workspace-page-nav" aria-label="工作區頁面">
+          <button type="button" title="工作台" aria-label="工作台" :aria-current="!formatPage ? 'page' : undefined" @click="navigateWorkspacePage(false)"><PanelLeft :size="16" /><span>工作台</span></button>
+          <button type="button" title="組包格式" aria-label="組包格式" :aria-current="formatPage ? 'page' : undefined" @click="openTextFormats(false)"><TableProperties :size="16" /><span>組包格式</span></button>
+        </nav>
         <div class="workspace-location"><span class="header-divider"></span><Archive :size="15" aria-hidden="true" /><span>個人工作區</span></div>
         <div class="app-header-actions">
         <button class="header-environment" type="button" :disabled="!activeEnvironment" @click="openEnvironmentManager" :title="activeEnvironment ? `管理 Environment：${activeEnvironment.name}` : '無 Environment'"><span class="environment-indicator"></span><span class="header-environment-name">{{ activeEnvironment?.name || '無 Environment' }}</span></button>
@@ -38,7 +42,7 @@
         </div>
       </header>
     <button v-if="mobileNavigationOpen" class="mobile-sidebar-scrim" type="button" aria-label="關閉工作區導覽" @click="mobileNavigationOpen = false"></button>
-    <aside id="workspace-sidebar" class="sidebar" :class="{ 'is-collapsed': sidebarCollapsed }" aria-label="工作區導覽">
+    <aside v-show="!formatPage" id="workspace-sidebar" class="sidebar" :class="{ 'is-collapsed': sidebarCollapsed }" aria-label="工作區導覽">
       <div class="sidebar-rail" aria-hidden="true"><Archive :size="22" /></div>
       <div class="sidebar-actions">
         <button class="primary-button full-button" type="button" :disabled="loadingCollections" @click="createCollection">
@@ -326,6 +330,7 @@
       </section>
     </aside>
     <div
+      v-show="!formatPage"
       class="sidebar-resize-handle"
       :class="{ active: resizingSidebar }"
       role="separator"
@@ -336,7 +341,8 @@
       @keydown="handleSidebarResizeKeydown"
     ></div>
 
-    <section id="request-editor" ref="panelElement" class="panel" :style="panelStyle" tabindex="-1" aria-label="請求工作區">
+    <TextFormatManager v-if="formatPage" ref="textFormatManager" :seed="textFormatSeed" @changed="loadFixedWidthResources" />
+    <section v-show="!formatPage" id="request-editor" ref="panelElement" class="panel" :style="panelStyle" tabindex="-1" aria-label="請求工作區">
       <section class="request-meta">
         <div class="request-title">
           <h1 class="sr-only">{{ requestName || 'Request 工作區' }}</h1>
@@ -640,9 +646,10 @@
             </button>
           </div>
           <GrpcFixedWidthEditor v-if="showFixedWidthEditor" v-model="grpcFixedWidth"
+            :formats="textFormatOptions"
             :busy="sending || saving || preparingRequest || batchStarting" :loading="grpcFixedWidthLoading"
             :preview="grpcFixedWidthPreview" :error="grpcFixedWidthError"
-            @preset="loadFixedWidthPreset" @preview="runFixedWidthAction('preview')"
+            @select-format="selectFixedTextFormat" @manage="openTextFormats(false)" @save-format="openTextFormats(true)" @migrate="migrateFixedLabel" @preview="runFixedWidthAction('preview')"
             @import-body="runFixedWidthAction('import-body')" @close-preview="grpcFixedWidthPreview = null" />
           <div v-if="requestType === 'GRPC_BUR'" class="bur-composer">
             <div class="bur-body-header">
@@ -1315,7 +1322,8 @@ import { buildCurlCommand as createCurlCommand, hasCurlTemplateVariables } from 
 import { formatJsonSource, renderJsonSource, utf8SourceRanges } from './json-source.mjs'
 import { prepareFieldRuleDispatch } from './request-preparation.mjs'
 import GrpcFixedWidthEditor from './GrpcFixedWidthEditor.vue'
-import { emptyFixedWidth, fixedWidthSourceBody, restoreFixedWidth } from './fixed-width.mjs'
+import TextFormatManager from './TextFormatManager.vue'
+import { applyTextFormat, emptyFixedWidth, fixedWidthSourceBody, LABEL_TEXT_LAYOUT, restoreFixedWidth, textDefinitions } from './fixed-width.mjs'
 import { activeCookieRows, cookieRowError, isCookieHeader, serializeCookieRows, withRequestCookies } from './request-cookies.mjs'
 import { combineRawHeaders, parseRawHeaders } from './raw-headers.mjs'
 import postBubiLogo from './assets/post-bubi-logo.png'
@@ -1413,6 +1421,11 @@ const grpcPlaintext = ref(true)
 const grpcIgnoreTlsVerification = ref(false)
 const grpcEncodePayloadDataBase64 = ref(false)
 const grpcFixedWidth = ref(emptyFixedWidth())
+const formatPage = ref(window.location.hash === '#/formats')
+const textFormatManager = ref(null)
+const textFormatSeed = ref(null)
+const textFormatOptions = ref([])
+const fixedLabelDefinition = ref(null)
 const grpcBodyView = ref('json')
 const grpcFixedWidthPreview = ref(null)
 const grpcFixedWidthError = ref('')
@@ -1752,6 +1765,7 @@ initializeTheme()
 markEditorSaved()
 
 watch(selectedRequestId, () => { mobileNavigationOpen.value = false })
+watch(formatPage, async (page) => { if (!page) { await nextTick(); handleViewportResize() } })
 watch(mobileNavigationOpen, async (open) => {
   if (window.innerWidth > 860) return
   await nextTick()
@@ -1762,6 +1776,7 @@ watch(mobileNavigationOpen, async (open) => {
 onMounted(() => {
   initializePanelPreferences()
   window.addEventListener('beforeunload', warnBeforeUnload)
+  window.addEventListener('hashchange', handleWorkspacePageHash)
   window.addEventListener('resize', handleViewportResize)
   document.addEventListener('click', closeTreeMenuOnOutsideClick)
   document.addEventListener('keydown', handleWorkspaceKeydown)
@@ -1769,6 +1784,7 @@ onMounted(() => {
   loadHistory()
   loadProtos()
   loadEnvironments()
+  loadFixedWidthResources()
 })
 
 onBeforeUnmount(() => {
@@ -1777,6 +1793,7 @@ onBeforeUnmount(() => {
   stopResponseResize()
   stopSidebarResize()
   window.removeEventListener('beforeunload', warnBeforeUnload)
+  window.removeEventListener('hashchange', handleWorkspacePageHash)
   window.removeEventListener('resize', handleViewportResize)
   document.removeEventListener('click', closeTreeMenuOnOutsideClick)
   document.removeEventListener('keydown', handleWorkspaceKeydown)
@@ -1788,7 +1805,7 @@ function initializeTheme() {
 }
 
 function handleViewportResize() {
-  responseHeight.value = clampResponseHeight(responseHeight.value)
+  if (!formatPage.value) responseHeight.value = clampResponseHeight(responseHeight.value)
   sidebarWidth.value = clampSidebarWidth(sidebarWidth.value)
   if (window.innerWidth > 860) mobileNavigationOpen.value = false
 }
@@ -2436,7 +2453,7 @@ function escapeAttribute(value) {
 }
 
 function warnBeforeUnload(event) {
-  if (!hasUnsavedChanges.value) {
+  if (!hasUnsavedChanges.value && !textFormatManager.value?.dirty) {
     return
   }
   event.preventDefault()
@@ -4265,24 +4282,84 @@ function toggleGrpcFixedWidth() {
   }
 }
 
-async function loadFixedWidthPreset(name) {
-  if (name !== 'z2401' || grpcFixedWidthLoading.value) return
-  if (grpcFixedWidth.value.fields.length && !window.confirm('載入 Z2401 配置會取代目前定長欄位與值，是否繼續？')) return
+async function loadFixedWidthResources() {
+  try {
+    const [label, formats] = await Promise.all([
+      apiJson('/api/grpc/fixed-width/label'), apiJson('/api/grpc/text-formats'),
+    ])
+    fixedLabelDefinition.value = label
+    textFormatOptions.value = formats
+  } catch (error) {
+    grpcFixedWidthError.value = readableError(error)
+  }
+}
+
+function navigateWorkspacePage(page) {
+  if (formatPage.value === page) return true
+  if (formatPage.value && !textFormatManager.value?.canLeave()) return false
+  formatPage.value = page
+  mobileNavigationOpen.value = false
+  window.location.hash = page ? '/formats' : '/workspace'
+  if (!page) loadFixedWidthResources()
+  return true
+}
+
+function focusActiveWorkspace() {
+  document.getElementById(formatPage.value ? 'format-manager' : 'request-editor')?.focus()
+}
+
+function handleWorkspacePageHash() {
+  const page = window.location.hash === '#/formats'
+  if (page === formatPage.value) return
+  if (formatPage.value && !textFormatManager.value?.canLeave()) {
+    window.history.replaceState(null, '', '#/formats')
+    return
+  }
+  formatPage.value = page
+  mobileNavigationOpen.value = false
+  if (!page) loadFixedWidthResources()
+}
+
+function openTextFormats(copyCurrent) {
+  if (formatPage.value) return
+  textFormatSeed.value = copyCurrent ? { name: grpcFixedWidth.value.name || '未命名 Text', fields: textDefinitions(grpcFixedWidth.value) } : null
+  navigateWorkspacePage(true)
+}
+
+async function migrateFixedLabel() {
+  if (grpcFixedWidthLoading.value) return
   const state = snapshotEditorState()
   grpcFixedWidthLoading.value = true
   grpcFixedWidthError.value = ''
   try {
-    const config = await apiJson('/api/grpc/fixed-width/presets/z2401')
-    if (snapshotEditorState() !== state) throw new Error('測案已變更，未套用配置。')
-    grpcFixedWidth.value = restoreFixedWidth(config)
+    const result = await apiJson('/api/grpc/fixed-width/migrate-label', { method: 'POST', body: JSON.stringify(grpcFixedWidth.value) })
+    if (snapshotEditorState() !== state) throw new Error('測案已變更，未套用 Label 拆分結果。')
+    grpcFixedWidth.value = restoreFixedWidth(result)
+    workspaceStatus.value = '已拆分固定 Label（未儲存）'
+  } catch (error) { grpcFixedWidthError.value = readableError(error) }
+  finally { grpcFixedWidthLoading.value = false }
+}
+
+async function selectFixedTextFormat(id) {
+  if (grpcFixedWidthLoading.value || id === 'snapshot') return
+  const format = textFormatOptions.value.find((item) => String(item.id) === id)
+  if (!format || !fixedLabelDefinition.value) return
+  if (grpcFixedWidth.value.fields.length && !window.confirm('重新選取 Text 格式？只保留 key、型態與長度相容的欄位值，其餘欄位會清空。')) return
+  const state = snapshotEditorState()
+  grpcFixedWidthLoading.value = true
+  grpcFixedWidthError.value = ''
+  try {
+    let source = grpcFixedWidth.value
+    if (source.layout !== LABEL_TEXT_LAYOUT && source.fields[0]?.key === 'LABEL' && Number(source.fields[0]?.length) === 168) {
+      source = await apiJson('/api/grpc/fixed-width/migrate-label', { method: 'POST', body: JSON.stringify(source) })
+    }
+    if (snapshotEditorState() !== state) throw new Error('測案已變更，未套用 Text 格式。')
+    grpcFixedWidth.value = applyTextFormat(fixedLabelDefinition.value, format, source)
     grpcBodyView.value = 'fields'
     grpcEncodePayloadDataBase64.value = true
     grpcBodyText.value = fixedWidthSourceBody(grpcBodyText.value, true)
-  } catch (error) {
-    grpcFixedWidthError.value = readableError(error)
-  } finally {
-    grpcFixedWidthLoading.value = false
-  }
+  } catch (error) { grpcFixedWidthError.value = readableError(error) }
+  finally { grpcFixedWidthLoading.value = false }
 }
 
 async function runFixedWidthAction(action) {

@@ -17,6 +17,7 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 | HTTP request | 完成，Cookies 與 Raw Headers 待使用者實機驗收 | GET/POST、headers 與 Raw 批次匯入、Cookies、body、form-data、history、timeout 與取消整合測試 |
 | gRPC unary | 完成 | reflection、本機 proto、timeout、取消與可選 `payload.data` UTF-8 Base64 編碼整合測試 |
 | gRPC UTF-8 定長組包 | 自動化與 JAR 完成，待實際目標驗收 | Z2401 / 676 bytes、逐欄編輯、preview / 嚴格帶入、中文 byte padding、decimal、規則、單次 / Batch / CLI；見 `GRPC_FIXED_WIDTH.md` |
+| Label / Text 格式庫 | 自動化與 JAR 完成，待使用者操作驗收 | 獨立格式頁、H2 CRUD / 複製 / 版號衝突、固定 Label 44 欄 / 168 bytes、Text 快照選取與填值、舊配置明確拆分；見 `GRPC_FORMAT_LIBRARY.md` |
 | gRPC BUR | 自動化完成，TOTA BOX 待真實目標驗收 | MCS / TOTA BOX、可選 TCPIP packed BCD 長度、preview、單次 / 三種 Batch、TBConvert、內建 CodeTable 與取消機制 |
 | Proto 管理 | 完成 | upload、list、inspect、ZIP import/export 測試 |
 | Workspace / Collection / Request ZIP | 完成 | schema v3、單一 Request 最小封存、指定位置匯入、資源與 Proto ID 重映射、舊版相容 |
@@ -35,7 +36,15 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 
 ## 下一階段
 
-2026-12-01 已依 `GRPC_FIXED_WIDTH.md` 實作一般 gRPC UTF-8 定長欄位組包，內建 Z2401..I 的 39 欄 / 676 bytes。後端 73 項、前端 82 項、7 支瀏覽器腳本共 52 組檢查通過，正式 JAR 已以 `--offline` 重建。已驗證真實本機 gRPC bytes、單次 / 三種 Batch / CLI、序號預留、變數保存、複製 / ZIP，以及原始中文 ZIP 的唯讀候選修正 byte-for-byte 往返；瀏覽器亦驗證不可達目標失敗不回退。真實目標與 Windows 待使用者驗收；不修改 NIS、tx-control、Gateway。本次已取得使用者授權，連同先前 Cookies 異動提交並推送至所有 remote（origin、bt）；後續新異動仍須另行取得同意。參考專案、資料庫與本機匯出的測案不納入提交。
+2026-12-01 依使用者更正：Z2401..I 為一般使用者 Text，不是產品內建格式。已從本機既有測案擷取 38 欄 / 508 bytes 的純 schema 存入 H2，未改寫測案或保存值；內建 / 唯讀 UI、preset API 與執行期資源皆已移除，只有 Label 固定內建。重新驗證後端 77 項、前端 85 項、8 支瀏覽器腳本共 59 組檢查通過，含新環境空格式庫、Z2401 直接編輯 / 刪除後不重建、舊快照 / Batch / ZIP / CLI。以 clean + --offline 重建並檢查正式 JAR，確認不含 Z2401 資源，編譯後 UI 也不含寫死的 Z2401。下一步由使用者刷新「組包格式」頁驗收一般格式操作；真實目標 / Windows 仍待確認。本次已取得使用者 commit / push 授權，提交範圍包含格式庫與 Z2401 資料定位更正；後續新異動仍須另行取得同意。
+
+2026-12-01 已依 [GRPC_FORMAT_LIBRARY.md](GRPC_FORMAT_LIBRARY.md) 完成「格式設計」與「測案填值」拆分。全量後端 77 項、前端 85 項、8 支瀏覽器腳本共 59 組檢查通過，正式 JAR 以 `--offline` 重建。格式頁保存無 value 的 Text schema；測案採固定 Label 44 欄 / 168 bytes + Text 快照。已驗證 CRUD / 複製 / 排序、版號衝突、未儲存提示、改版或刪除不影響測案、嚴格 Body 帶入、舊 Label byte-for-byte 拆分、ZIP / Batch 回歸與不查格式庫的 CLI 真實 bytes。桌面 / 平板 / 手機 Light / Dark 已截圖檢查。下一步請使用者從「組包格式」新增 Text，再回測案選取、填值及從 Body 帶入；舊測案需明確拆分，不會自動改寫。真實 NIS、Windows 仍待驗收。本次已取得使用者 commit / push 授權；後續新異動仍須另行取得同意。
+
+本機資料庫在停機後已備份至 `build/backups/post-bubi-before-format-library-confirmed-20261201.mv.db`（忽略、不提交），新版會自動新增 grpc_text_formats 表。部署其他主機前也應停機備份既有 data 目錄；不能以本機驗證取代正式環境備份與目標連線驗收。
+
+新版預覽已啟動於 `http://127.0.0.1:18080/#/formats`，health 與靜態 UI 檢查正常；既有中文定長測案仍保留 39 欄原快照。另以不保存、不連目標的本機 API 比對舊配置與 82 欄拆分配置，組包結果同為 676 bytes 且逐 byte 一致。
+
+2026-12-01 原始定長版本曾提供 Z2401..I 的 39 欄 / 676 bytes preset（現已改為使用者資料並移除產品預設）。當時後端 73 項、前端 82 項、7 支瀏覽器腳本共 52 組檢查通過，正式 JAR 已以 `--offline` 重建。已驗證真實本機 gRPC bytes、單次 / 三種 Batch / CLI、序號預留、變數保存、複製 / ZIP，以及原始中文 ZIP 的唯讀候選修正 byte-for-byte 往返；瀏覽器亦驗證不可達目標失敗不回退。真實目標與 Windows 待使用者驗收；不修改 NIS、tx-control、Gateway。原始定長與 Cookies 異動已授權推送至 origin、bt；此次授權提交格式庫與後續更正；後續推送仍須另行取得同意。參考專案、資料庫與本機匯出的測案不納入提交。
 
 2026-11-16 新增 HTTP 測案專屬 Cookies。後端 64 項、前端 76 項、6 支瀏覽器腳本共 45 組檢查通過；`--offline` JAR 建置成功。使用隔離 H2 與本機接收端驗證單次、Batch、Bash cURL、同／跨 origin redirect、遮蔽、測案複製與 Request ZIP 往返；使用者可依 [Cookies 操作說明](HTTP_REQUEST_COOKIES.md) 驗收，Windows PowerShell 與真實目標仍待確認。此次異動於 2026-12-01 取得使用者提交及推送授權，與定長組包功能一併提交。
 
@@ -97,7 +106,7 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 
 ### gRPC unary
 
-- 可選 UTF-8 定長欄位組包（預設關閉），CHAR 按 UTF-8 byte 長度補空白、NUMBER 按整數位 / 小數位補零；超長、非法字元、精度或欄位邊界錯誤會拒絕。Body 可切換欄位 / JSON，欄位搜尋、上下排序、預覽與嚴格從 Body 帶入；內建 Z2401..I，配置隨測案保存 / 複製 / ZIP / CLI。單次與 Batch 共用組包和欄位規則準備流程，原始 envelope 與未受規則修改的模板保持不變。BUR / BIG5 組包與 Java VO 自動匯入不在此版範圍，見 `GRPC_FIXED_WIDTH.md`。
+- 可選 UTF-8 定長欄位組包（預設關閉），CHAR 按 UTF-8 byte 長度補空白、NUMBER 按整數位 / 小數位補零；超長、非法字元、精度或欄位邊界錯誤會拒絕。獨立「組包格式」頁在 H2 管理 Text schema，可新增、排序、複製或從既有測案另存，格式中不含 value。只有 Label 內建固定，Text（含 Z2401..I）都是可編輯 / 刪除的使用者資料，不隨 JAR 提供或啟動補建。Body 可切換欄位 / JSON，Label / Text 分組填值、搜尋、預覽與嚴格從 Body 帶入；Z2401 範例共 82 欄 / 676 bytes，舊扁平配置相容。測案保存完整快照，格式更新 / 刪除不影響既有測案 / ZIP / CLI。單次與 Batch 共用組包和欄位規則準備流程，原始 envelope 與未受規則修改的模板保持不變。BUR / BIG5 組包與 Java VO 自動匯入不在此版範圍，見 `GRPC_FIXED_WIDTH.md`、`GRPC_FORMAT_LIBRARY.md`。
 - Settings 自訂 `payload.data` UTF-8 byte 範圍、名稱、顏色及動作；不可切開多位元字元，執行順序為 Environment → 規則 → 可選 Base64；Headless CLI 同樣支援。
 - `payload.*.charsets=BUR` 自動用 TBConvert / CodeTable 解碼為 UTF-8，成功時 Body 回填並保留原始 Base64 tooltip，Decoded 及 Batch 保存個別成功 / 錯誤結果。
 - Plaintext 與 TLS。
@@ -227,6 +236,8 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 | `WorkspaceArchiveIntegrationTest` | Workspace / Collection / Request ZIP、巢狀 Folder 最小封存、指定 Collection／Folder 匯入、file/proto reference、舊版 Environment schema v2、schema v1 相容與 zip slip |
 | `ProtoIntegrationTest` | Proto upload、list、inspect、rpc parsing |
 | `GrpcExecuteIntegrationTest` | reflection unary、本機 proto unary、JSON 錯誤、執行中 gRPC 取消、`payload.data` UTF-8 Base64 編碼與欄位驗證 |
+| `GrpcTextFormatIntegrationTest` / `GrpcFixedWidthCodecTest` / `GrpcFixedWidthIntegrationTest` | 格式 CRUD / 版號衝突 / 無 value、固定 Label 防修改、byte-exact 拆分、中文 / 小數組包、真實單次 / Batch / CLI bytes、無格式庫依賴的匯出快照 |
+| `format-library.test.mjs` / `tests/format-library.e2e.mjs` / `tests/fixed-width.e2e.mjs` | 格式快照隔離、保存 / 刪除、未保存提示、測案另存 schema、固定 Label / Text 填值、預覽 / 嚴格帶入、保存 / ZIP / Batch 與跨尺寸捲動 |
 | `GrpcBurExecuteIntegrationTest` | BUR payload preview、固定長度、timeout 範圍、JAR 內建 CodeTable、Basic Label 交易代號遞增、台灣當日 DD 與 Batch 序號 offset |
 | `GrpcBatchIntegrationTest` | reflection unary Batch、`payload.data` Base64 Batch snapshot、protocol 歷程隔離、item body preview、CSV 匯出、gRPC BUR 組包失敗保存 |
 | `RequestFieldRuleServiceTest` | BUR / gRPC UTF-8 / HTTP Pointer 規則、重疊 / 溢位 / 型別 / metadata / array 驗證 |

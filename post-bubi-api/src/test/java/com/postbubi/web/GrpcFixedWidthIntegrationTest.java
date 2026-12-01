@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -85,7 +86,10 @@ class GrpcFixedWidthIntegrationTest {
 
     @Test
     void z2401PreviewImportAndSingleExecutionDeliverRawUtf8Bytes() throws Exception {
-        var preset = rest.getForObject("/api/grpc/fixed-width/presets/z2401", GrpcFixedWidth.class);
+        GrpcFixedWidth preset;
+        try (var stream = getClass().getResourceAsStream("/grpc/fixed-width-z2401.json")) {
+            preset = mapper.readValue(stream, GrpcFixedWidth.class);
+        }
         var config = new GrpcFixedWidth(true, preset.name(), preset.fields().stream().map(field -> field.withValue(switch (field.key()) {
             case "NAME" -> "測試零壹";
             case "BRNO" -> "27";
@@ -156,12 +160,18 @@ class GrpcFixedWidthIntegrationTest {
 
     @Test
     void cliReadsExportedConfigAndEnvironmentWithoutEncodingTwice() throws Exception {
-        var request = request(smallConfig());
+        var codec = new GrpcFixedWidthCodec(mapper);
+        var fields = new ArrayList<>(codec.fixedLabel().fields());
+        fields.addAll(smallConfig().fields());
+        var config = new GrpcFixedWidth(true, "exported snapshot", fields, GrpcFixedWidthCodec.LABEL_TEXT_LAYOUT, 999999L, 42L);
+        var request = request(config);
         var payload = mapper.createObjectNode().put("requestType", "GRPC").put("grpcHost", "127.0.0.1")
                 .put("grpcPort", server.getPort()).put("grpcPlaintext", true).put("grpcServiceName", "fixed.Service")
                 .put("grpcMethodName", "Echo").put("grpcBody", request.path("body").asText()).put("grpcEncodePayloadDataBase64", true);
-        payload.set("grpcFixedWidth", mapper.valueToTree(smallConfig()));
-        ((ObjectNode) payload.path("grpcFixedWidth").path("fields").get(0)).put("value", "{{name}}");
+        payload.set("grpcFixedWidth", mapper.valueToTree(config));
+        for (JsonNode field : payload.path("grpcFixedWidth").path("fields")) {
+            if (field.path("key").asText().equals("NAME")) ((ObjectNode) field).put("value", "{{name}}");
+        }
         var root = mapper.createObjectNode().put("schemaVersion", 3).put("archiveType", "REQUEST");
         root.putArray("collections").addObject().put("id", 1).put("name", "Fixed Test");
         root.putArray("requests").addObject().put("collectionId", 1).put("name", "Fixed CLI").put("type", "GRPC").put("payloadJson", payload.toString());
@@ -173,7 +183,8 @@ class GrpcFixedWidthIntegrationTest {
             }
             int exit = new HeadlessGrpcCli().run(new String[]{"run-grpc", "--archive", archive.toString(), "--request", "Fixed CLI", "--var", "name=測試零壹", "--output", output.toString()});
             assertThat(exit).isZero();
-            assertThat(new String(received.get(0), StandardCharsets.UTF_8)).isEqualTo("測試零壹0009");
+            assertThat(received.get(0)).hasSize(184);
+            assertThat(new String(received.get(0), 168, 16, StandardCharsets.UTF_8)).isEqualTo("測試零壹0009");
             String data = mapper.readTree(mapper.readTree(Files.readString(output)).path("body").asText()).path("data").asText();
             assertThat(Base64.getDecoder().decode(data)).isEqualTo(received.get(0));
         } finally { Files.deleteIfExists(archive); Files.deleteIfExists(output); }

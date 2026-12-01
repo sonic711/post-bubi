@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -20,6 +21,7 @@ import com.postbubi.web.error.ApiException;
 import org.springframework.http.HttpStatus;
 
 public final class GrpcFixedWidthCodec {
+    public static final String LABEL_TEXT_LAYOUT = "FSAP_LABEL_TEXT_V1";
     private final ObjectMapper mapper;
 
     public GrpcFixedWidthCodec(ObjectMapper mapper) {
@@ -30,12 +32,18 @@ public final class GrpcFixedWidthCodec {
         return config != null && Boolean.TRUE.equals(config.enabled());
     }
 
-    public GrpcFixedWidth preset() {
-        try (var stream = getClass().getResourceAsStream("/grpc/fixed-width-z2401.json")) {
+    public GrpcFixedWidth fixedLabel() {
+        return resource("/grpc/fixed-label-fsap.json");
+    }
+
+    public void validateConfig(GrpcFixedWidth config) { layout(config); }
+
+    private GrpcFixedWidth resource(String path) {
+        try (var stream = getClass().getResourceAsStream(path)) {
             if (stream == null) throw new IOException("Missing built-in layout");
             return mapper.readValue(stream, GrpcFixedWidth.class);
         } catch (IOException exception) {
-            throw new IllegalStateException("Z2401 定長欄位配置無法載入。", exception);
+            throw new IllegalStateException("內建定長欄位配置無法載入。", exception);
         }
     }
 
@@ -55,6 +63,9 @@ public final class GrpcFixedWidthCodec {
                 if (value.codePoints().anyMatch(Character::isISOControl)) throw invalid(field.key(), "文字不可包含控制字元或換行。");
                 if (used > range.width()) throw invalid(field.key(), "UTF-8 內容超過欄位 byte 長度。");
                 encoded = value + " ".repeat(range.width() - used);
+            } else if (labelRange(config, range) && rawLabelNumber(value, range.width())) {
+                encoded = value;
+                used = range.width();
             } else {
                 encoded = number(value, field);
                 used = encoded.length();
@@ -86,17 +97,63 @@ public final class GrpcFixedWidthCodec {
                 throw invalid(range.field().key(), "欄位邊界切開 UTF-8 字元。");
             }
             if ("NUMBER".equals(range.field().type())) {
-                if (!value.matches("[0-9]+")) throw invalid(range.field().key(), "NUMBER 欄位必須全部為 ASCII 數字。");
-                int decimal = decimals(range.field());
-                value = new BigDecimal(value).movePointLeft(decimal).toPlainString();
+                if (labelRange(request.fixedWidth(), range) && rawLabelNumber(value, range.width())) {
+                    // Label's existing wire spaces and implicit decimals must survive migration unchanged.
+                } else {
+                    if (!value.matches("[0-9]+")) throw invalid(range.field().key(), "NUMBER 欄位必須全部為 ASCII 數字。");
+                    int decimal = decimals(range.field());
+                    value = new BigDecimal(value).movePointLeft(decimal).toPlainString();
+                }
             } else {
                 if (value.codePoints().anyMatch(Character::isISOControl)) throw invalid(range.field().key(), "文字不可包含控制字元或換行。");
                 value = value.replaceFirst(" +$", "");
             }
             fields.add(range.field().withValue(value));
         }
-        return new GrpcFixedWidth(true, request.fixedWidth().name(), fields);
+        return request.fixedWidth().withFields(fields);
     }
+
+    public GrpcFixedWidth migrateLabel(GrpcFixedWidth config) {
+        if (LABEL_TEXT_LAYOUT.equals(config.layout())) { layout(config); return config; }
+        layout(config);
+        var original = config.fields().get(0);
+        if (!"LABEL".equals(original.key()) || !"CHAR".equals(original.type()) || original.length() != 168 || decimals(original) != 0) {
+            throw invalid("LABEL", "只有以 168-byte CHAR LABEL 開頭的舊配置可以拆分。");
+        }
+        String source = original.value() == null ? "" : original.value();
+        if (source.contains("{{")) throw invalid("LABEL", "Label 尚有變數，請先從有效 Body 帶入，不會猜測欄位邊界。");
+        int length = utf8(source, "LABEL").length;
+        if (length > 168) throw invalid("LABEL", "長度超過 168 bytes。");
+        source += " ".repeat(168 - length);
+        List<GrpcFixedWidth.Field> fields = new ArrayList<>(fixedLabel().fields());
+        fields.addAll(config.fields().subList(1, config.fields().size()));
+        var grouped = new GrpcFixedWidth(config.enabled(), config.name(), fields, LABEL_TEXT_LAYOUT, config.textFormatId(), config.textFormatVersion());
+        byte[] bytes = utf8(source, "LABEL");
+        List<GrpcFixedWidth.Field> migrated = new ArrayList<>();
+        int offset = 0;
+        for (var field : fixedLabel().fields()) {
+            int width = field.length() + decimals(field);
+            String value;
+            try {
+                value = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(bytes, offset, width)).toString();
+            } catch (CharacterCodingException exception) { throw invalid(field.key(), "Label 邊界切開 UTF-8 字元。"); }
+            if ("NUMBER".equals(field.type()) && !rawLabelNumber(value, width)) throw invalid(field.key(), "Label wire 值只能含數字或空白。");
+            if (value.codePoints().anyMatch(Character::isISOControl)) throw invalid(field.key(), "Label 含控制字元。");
+            migrated.add(field.withValue(value));
+            offset += width;
+        }
+        migrated.addAll(config.fields().subList(1, config.fields().size()));
+        grouped = grouped.withFields(migrated);
+        layout(grouped);
+        return grouped;
+    }
+
+    private boolean labelRange(GrpcFixedWidth config, Range range) {
+        return LABEL_TEXT_LAYOUT.equals(config.layout()) && range.end() <= 168;
+    }
+
+    private boolean rawLabelNumber(String value, int width) { return value.length() == width && value.matches("[0-9 ]+"); }
 
     public void validateRules(GrpcFixedWidth config, List<FieldRule> rules) {
         List<Range> ranges = layout(config);
@@ -135,6 +192,20 @@ public final class GrpcFixedWidthCodec {
     private List<Range> layout(GrpcFixedWidth config) {
         if (!enabled(config) || config.fields() == null || config.fields().isEmpty() || config.fields().size() > 256) {
             throw invalid("fields", "請啟用配置，並設定 1 至 256 個欄位。");
+        }
+        if (config.layout() != null && !config.layout().isBlank()) {
+            if (!LABEL_TEXT_LAYOUT.equals(config.layout())) throw invalid("layout", "不支援的 Label / Text 配置版本。");
+            var label = fixedLabel().fields();
+            if (config.fields().size() < label.size()) throw invalid("LABEL", "固定 Label 欄位不完整。");
+            for (int index = 0; index < label.size(); index++) {
+                var expected = label.get(index); var actual = config.fields().get(index);
+                if (actual == null || !Objects.equals(actual.key(), expected.key()) || !Objects.equals(actual.label(), expected.label())
+                        || !Objects.equals(actual.type(), expected.type()) || !Objects.equals(actual.length(), expected.length())
+                        || decimals(actual) != decimals(expected)) throw invalid("LABEL", "固定 Label 定義不可修改或重新排序。");
+            }
+            if (config.fields().subList(label.size(), config.fields().size()).stream().anyMatch(field -> field != null && field.key() != null && field.key().startsWith("LABEL."))) {
+                throw invalid("TEXT", "Text key 不可使用 LABEL. 前綴。");
+            }
         }
         List<Range> ranges = new ArrayList<>();
         HashSet<String> keys = new HashSet<>();

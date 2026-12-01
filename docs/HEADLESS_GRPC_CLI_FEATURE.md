@@ -49,6 +49,8 @@ CLI 保留原始 response JSON，不執行 UI 專用 BUR Decoded 顯示；欄位
 
 2026-12-01 起亦讀取匯出測案的 `grpcFixedWidth` 配置，啟用時與 UI 共用 UTF-8 定長組包 → byte 規則 → Base64 流程，無須新增 CLI 參數。欄位 value 可用 `--var`，未啟用的配置不解析其中模板；啟用時 JSON 原始 data 不作為送出來源。第一階段僅 UTF8 / TEXT，詳見 `GRPC_FIXED_WIDTH.md`。
 
+新版 Label / Text 配置同樣使用 ZIP 中完整快照，`textFormatId` / `textFormatVersion` 僅為來源資訊，不查詢 H2 格式庫，因此可帶至其他主機執行。固定 Label 仍須符合本版定義；不需額外攜帶格式庫檔案，詳見 `GRPC_FORMAT_LIBRARY.md`。
+
 ## Exit Code
 
 | Code | 意義 |

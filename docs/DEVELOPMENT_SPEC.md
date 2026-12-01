@@ -293,7 +293,9 @@ HTTP Request editor 必須提供 cURL 匯出與複製功能，第一版只產生
 
 ## 6. gRPC 功能規格
 
-2026-12-01 起依 [GRPC_FIXED_WIDTH.md](GRPC_FIXED_WIDTH.md) 新增可選 UTF-8 定長欄位組包。每筆測案保存有序欄位與明碼值，逐欄補齊 byte 長度，再套規則與 Base64；單次、Batch、CLI 共用後端邏輯。內建 Z2401..I / REQ_LABEL_FSAP 配置，其他模式預設不變，不修改目標系統。
+定長組包的新版 UI 與格式重用依 [GRPC_FORMAT_LIBRARY.md](GRPC_FORMAT_LIBRARY.md)：獨立頁管理 Text 格式，測案使用不可變 Label + Text 快照，只填值或從 Body 帶入；既有扁平配置維持相容。
+
+2026-12-01 起依 [GRPC_FIXED_WIDTH.md](GRPC_FIXED_WIDTH.md) 新增可選 UTF-8 定長欄位組包。每筆測案保存有序欄位與明碼值，逐欄補齊 byte 長度，再套規則與 Base64；單次、Batch、CLI 共用後端邏輯。僅 REQ_LABEL_FSAP 為固定定義，Text 全部為使用者資料；Z2401..I 不內建、不唯讀、不隨 JAR 或啟動補建，從既有測案另存 H2 格式庫。其他模式預設不變，不修改目標系統。
 
 ### 6.1 第一版支援範圍
 

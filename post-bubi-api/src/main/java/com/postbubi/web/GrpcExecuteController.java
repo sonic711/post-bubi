@@ -35,9 +35,14 @@ public class GrpcExecuteController {
         return grpcExecuteService.prepare(request);
     }
 
-    @GetMapping("/fixed-width/presets/z2401")
-    public GrpcFixedWidth fixedWidthPreset() {
-        return grpcExecuteService.fixedWidthPreset();
+    @GetMapping("/fixed-width/label")
+    public GrpcFixedWidth fixedLabel() {
+        return grpcExecuteService.fixedLabel();
+    }
+
+    @PostMapping("/fixed-width/migrate-label")
+    public GrpcFixedWidth migrateLabel(@RequestBody GrpcFixedWidth config) {
+        return grpcExecuteService.migrateLabel(config);
     }
 
     @PostMapping("/fixed-width/preview")

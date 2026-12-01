@@ -18,7 +18,7 @@ class GrpcFixedWidthCodecTest {
 
     @Test
     void z2401ChineseRoundtripKeepsExactBytePositionsAndDecimalWidths() throws Exception {
-        var preset = codec.preset();
+        var preset = z2401Fixture();
         var fields = preset.fields().stream().map(field -> field.withValue(switch (field.key()) {
             case "NAME" -> "測試零壹";
             case "BRNM" -> "國庫券";
@@ -44,8 +44,27 @@ class GrpcFixedWidthCodecTest {
     }
 
     @Test
+    void fixedLabelMigrationIsByteExactAndRetainsLegacyNumericSpaces() {
+        var legacy = z2401Fixture();
+        String label = "0".repeat(138) + "  " + "0".repeat(28);
+        var fields = legacy.fields().stream().map(field -> field.key().equals("LABEL") ? field.withValue(label) : field).toList();
+        var before = codec.compose(request(fields));
+        var migrated = codec.migrateLabel(new GrpcFixedWidth(true, legacy.name(), fields));
+        assertThat(migrated.layout()).isEqualTo(GrpcFixedWidthCodec.LABEL_TEXT_LAYOUT);
+        assertThat(migrated.fields()).hasSize(82);
+        var groupedRequest = request(fields);
+        groupedRequest = new GrpcExecuteRequest(null, groupedRequest.host(), groupedRequest.port(), true, false, List.of(), null,
+                groupedRequest.serviceName(), groupedRequest.methodName(), groupedRequest.body(), true, 30000, List.of(), null, migrated);
+        var after = codec.compose(groupedRequest);
+        assertThat(after.data()).isEqualTo(before.data());
+        assertThat(codec.compose(new GrpcExecuteRequest(null, groupedRequest.host(), groupedRequest.port(), true, false, List.of(), null,
+                groupedRequest.serviceName(), groupedRequest.methodName(), after.body(), true, 30000, List.of(), null,
+                codec.inspect(groupedRequest, after.body()))).data()).isEqualTo(before.data());
+    }
+
+    @Test
     void rejectsThe678ByteShapeWithoutChangingSourceOrGuessingPadding() {
-        var request = request(codec.preset().fields());
+        var request = request(z2401Fixture().fields());
         var composed = codec.compose(request);
         String invalid = composed.body().replace("\"data\":\"", "\"data\":\"  ");
         assertThatThrownBy(() -> codec.inspect(request, invalid)).isInstanceOf(ApiException.class).hasMessageContaining("676 bytes，實際 678 bytes");
@@ -89,6 +108,12 @@ class GrpcFixedWidthCodecTest {
                 .mapToObj(index -> field("F" + index, "CHAR", 1, 0, "")).toList()))).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> codec.compose(request(java.util.stream.IntStream.range(0, 17)
                 .mapToObj(index -> field("F" + index, "CHAR", 65536, 0, "")).toList()))).hasMessageContaining("1 MiB");
+    }
+
+    private GrpcFixedWidth z2401Fixture() {
+        try (var stream = getClass().getResourceAsStream("/grpc/fixed-width-z2401.json")) {
+            return mapper.readValue(stream, GrpcFixedWidth.class);
+        } catch (java.io.IOException exception) { throw new IllegalStateException(exception); }
     }
 
     private GrpcFixedWidth.Field field(String key, String type, int length, int decimal, String value) {

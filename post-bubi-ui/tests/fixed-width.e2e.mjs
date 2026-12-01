@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 
 assert.equal(process.env.UIUX_TEST_DATABASE, 'isolated', 'Use an isolated backend')
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -13,16 +13,18 @@ async function api(path, value, method = 'POST') {
   return response.status === 204 ? null : response.json()
 }
 const browser = await chromium.launch(process.env.CHROME_EXECUTABLE ? { executablePath: process.env.CHROME_EXECUTABLE } : {})
-let collection, environment
+let collection, environment, textFormat
 const checks = [], errors = []
 try {
   collection = await api('/collections', { name: 'Fixed Width 驗收' })
   environment = await api('/environments', { name: 'Fixed Width 環境', variables: [{ key: 'name', value: '測試零壹' }] })
+  const fixture = JSON.parse(await readFile(new URL('../../post-bubi-api/src/test/resources/grpc/fixed-width-z2401.json', import.meta.url), 'utf8'))
+  textFormat = await api('/grpc/text-formats', { name: 'Fixed Width 驗收 Text', description: '', fields: fixture.fields.slice(1).map(({ value, ...field }) => field) })
   const body = { payload: { charsets: 'UTF8', format: 'TEXT', data: ' '.repeat(678) } }
   const request = await api('/requests', { collectionId: collection.id, type: 'GRPC', name: '定長中文測案', payloadJson: JSON.stringify({
     requestType: 'GRPC', grpcHost: '127.0.0.1', grpcPort: '1', grpcServiceName: 'fixed.Service', grpcMethodName: 'Echo',
     grpcBody: JSON.stringify(body), grpcPlaintext: true, timeoutMillis: 1000,
-    fieldRules: [{ id: 'seq', name: '序號', enabled: true, action: 'INCREMENT', color: '#AB005F', targetType: 'GRPC_PAYLOAD_DATA_RANGE', start: 1, end: 7 }],
+    fieldRules: [{ id: 'seq', name: '序號', enabled: true, action: 'INCREMENT', color: '#AB005F', targetType: 'GRPC_PAYLOAD_DATA_RANGE', start: 8, end: 15 }],
   }) })
   await api('/requests', { collectionId: collection.id, type: 'GRPC', name: '一般 gRPC 測案', payloadJson: JSON.stringify({ requestType: 'GRPC', grpcBody: '{}' }) })
   const saved = async () => JSON.parse((await api(`/requests/${request.id}`, undefined, 'GET')).payloadJson)
@@ -44,14 +46,14 @@ try {
   assert.ok(await page.getByLabel('將 payload.data 編碼為 Base64 後送出', { exact: true }).isChecked())
   assert.ok(await page.getByLabel('將 payload.data 編碼為 Base64 後送出', { exact: true }).isDisabled())
   await tabs.getByRole('tab', { name: 'Body', exact: true }).click()
-  await page.getByLabel('載入定長配置', { exact: true }).selectOption('z2401')
-  await page.getByText('39 欄 · 676 bytes', { exact: true }).waitFor()
+  await page.getByLabel('測案 Text 格式', { exact: true }).selectOption(String(textFormat.id))
+  await page.getByText('676 bytes', { exact: true }).waitFor()
   await select('從 Body 帶入定長欄位')
   await page.getByRole('alert').filter({ hasText: '實際 678 bytes' }).waitFor()
   assert.equal((await saved()).grpcFixedWidth, undefined)
   checks.push('Opt-in mode, Base64 enforcement, exact Z2401 layout and 678-byte import refusal without mutation')
 
-  await setValue('LABEL', '0000009')
+  await setValue('LABEL.TXTNO', '9')
   await setValue('NAME', '{{name}}')
   await setValue('BRNO', '27')
   await setValue('COUPON', '1.25')
@@ -65,7 +67,7 @@ try {
   assert.equal(Buffer.from(generated).subarray(175, 187).toString(), '測試零壹')
   assert.equal(Buffer.from(generated).subarray(269, 272).toString(), '027')
   assert.equal(Buffer.from(generated).subarray(423, 429).toString(), '012500')
-  assert.equal(generated.slice(0, 7), '0000009')
+  assert.equal(generated.slice(7, 15), '00000009')
   await select('關閉定長預覽')
   await setValue('NAME', '繁'.repeat(27))
   await select('預覽定長組包')
@@ -79,30 +81,30 @@ try {
   const dispatched = (await sending).postDataJSON()
   assert.equal(dispatched.fixedWidth, null)
   assert.equal(dispatched.fieldRules[0].action, 'NONE')
-  assert.equal(JSON.parse(dispatched.body).payload.data.slice(0, 7), '0000010')
+  assert.equal(JSON.parse(dispatched.body).payload.data.slice(7, 15), '00000010')
   assert.equal(Buffer.byteLength(JSON.parse(dispatched.body).payload.data), 676)
   const unavailable = await (await completed).json()
   assert.ok(unavailable.code === 'GRPC_REFLECTION_FAILED' || unavailable.statusCode === 'UNAVAILABLE')
   // Deliberately unreachable local target; positive raw-byte transport lives in the Java fixture.
   const stored = await saved()
   assert.equal(stored.grpcFixedWidth.fields.find((field) => field.key === 'NAME').value, '{{name}}')
-  assert.equal(stored.grpcFixedWidth.fields[0].value, '0000010')
+  assert.equal(stored.grpcFixedWidth.fields.find((field) => field.key === 'LABEL.TXTNO').value, '00000010')
   assert.equal(JSON.parse(stored.grpcBody).payload.data.length, 678)
   checks.push('Pre-send update/save reserves once, dispatch uses compiled snapshot and preserves unrelated templates and source Body')
 
   await page.reload()
   await select('定長中文測案')
   await tabs.getByRole('tab', { name: 'Body', exact: true }).click()
-  await search.fill('LABEL')
-  assert.equal(await page.getByRole('textbox', { name: '定長值 LABEL', exact: true }).inputValue(), '0000010')
+  await search.fill('LABEL.TXTNO')
+  assert.equal(await page.getByRole('textbox', { name: '定長值 LABEL.TXTNO', exact: true }).inputValue(), '00000010')
   const start = page.waitForRequest((request) => request.url() === `${base}/api/grpc/batch-runs` && request.method() === 'POST')
   const started = page.waitForResponse((response) => response.url() === `${base}/api/grpc/batch-runs` && response.request().method() === 'POST')
   await select('gRPC 批次執行')
   await page.getByRole('dialog').getByLabel('總筆數', { exact: true }).fill('2')
   await select('開始批次')
   const batch = (await start).postDataJSON()
-  assert.equal(batch.grpcRequest.fixedWidth.fields[0].value, '0000010')
-  assert.equal((await saved()).grpcFixedWidth.fields[0].value, '0000012')
+  assert.equal(batch.grpcRequest.fixedWidth.fields.find((field) => field.key === 'LABEL.TXTNO').value, '00000010')
+  assert.equal((await saved()).grpcFixedWidth.fields.find((field) => field.key === 'LABEL.TXTNO').value, '00000012')
   const startedResponse = await started
   assert.ok(startedResponse.ok())
   const run = await startedResponse.json()
@@ -132,12 +134,9 @@ try {
   assert.equal(await search.count(), 0)
   await select('定長中文測案')
   await search.fill('')
-  await select('新增定長欄位')
-  await page.getByRole('textbox', { name: '欄位 key 40', exact: true }).fill('EXTRA')
-  await select('上移 EXTRA')
-  await select('刪除定長欄位 EXTRA')
-  assert.match(await page.locator('.fixed-width-total').textContent(), /39 欄/)
-  checks.push('Mode isolation plus custom add, key editing, move and delete')
+  assert.equal(await page.getByRole('button', { name: '新增定長欄位', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('textbox', { name: '欄位 key 1', exact: true }).count(), 0)
+  checks.push('Mode isolation; request only edits values, not immutable schema')
 
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 768, height: 900 }, { width: 375, height: 668 }]) {
     await page.setViewportSize(viewport)
@@ -149,6 +148,7 @@ try {
       await page.getByRole('textbox', { name: '定長值 ACTNO', exact: true }).scrollIntoViewIfNeeded()
       assert.ok(await scroll.evaluate((element) => element.scrollTop > 0))
       await scroll.evaluate((element) => { element.scrollTop = 0 })
+      await page.locator('.value-editor').evaluate((element) => { element.scrollTop = 0 })
       await page.screenshot({ path: `${screenshots}/fixed-${theme}-${viewport.width}.png` })
     }
   }
@@ -159,4 +159,5 @@ try {
   await browser.close()
   if (collection) await api(`/collections/${collection.id}`, undefined, 'DELETE')
   if (environment) await api(`/environments/${environment.id}`, undefined, 'DELETE')
+  if (textFormat) await api(`/grpc/text-formats/${textFormat.id}`, undefined, 'DELETE')
 }
