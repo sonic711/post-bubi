@@ -33,6 +33,23 @@ public class GrpcTextFormatService {
     @Transactional(readOnly = true)
     public List<GrpcTextFormatResponse> list() { return repository.findAllByOrderByNameAsc().stream().map(this::response).toList(); }
 
+    @Transactional(readOnly = true)
+    public GrpcTextFormatResponse get(Long id) { return response(find(id)); }
+
+    @Transactional
+    public GrpcTextFormatResponse importFormat(GrpcTextFormatWriteRequest request) {
+        String base = name(request.name());
+        String candidate = base;
+        int sequence = 1;
+        while (repository.existsByNameIgnoreCase(candidate)) {
+            String suffix = " 匯入 " + sequence++;
+            int end = Math.min(base.length(), 200 - suffix.length());
+            if (end > 0 && Character.isHighSurrogate(base.charAt(end - 1))) end--;
+            candidate = base.substring(0, end) + suffix;
+        }
+        return create(new GrpcTextFormatWriteRequest(candidate, request.description(), null, request.fields()));
+    }
+
     @Transactional
     public GrpcTextFormatResponse create(GrpcTextFormatWriteRequest request) {
         String name = name(request.name());

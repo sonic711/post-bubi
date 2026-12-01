@@ -88,7 +88,7 @@ try {
   assert.equal(await page.getByRole('button', { name: '新增定長欄位', exact: true }).count(), 0)
   checks.push('Request selects Text snapshot and only edits values; fixed Label is collapsed and schema controls absent')
 
-  await button('組包格式').click()
+  await button('電文格式').click()
   await page.getByRole('button', { name: '格式庫驗收 Text 38 欄', exact: true }).click()
   await page.getByRole('spinbutton', { name: '格式長度 1', exact: true }).fill('8')
   await button('儲存').click()
@@ -96,7 +96,7 @@ try {
   assert.deepEqual(await saved(), snapshot)
   await button('工作台').click()
   assert.equal(await page.getByLabel('測案 Text 格式', { exact: true }).inputValue(), 'snapshot')
-  await button('組包格式').click()
+  await button('電文格式').click()
   await page.getByRole('button', { name: '格式庫驗收 Text 38 欄', exact: true }).click()
   await button('刪除 Text 格式').click()
   await page.getByRole('status').filter({ hasText: '格式已刪除' }).waitFor()
@@ -150,7 +150,7 @@ try {
   assert.equal(await page.getByRole('searchbox', { name: '搜尋定長欄位', exact: true }).inputValue(), 'LABEL.VER')
   checks.push('Existing Request can seed schema without values; blank Text creation and decimal editing do not mutate Request')
 
-  await button('組包格式').click()
+  await button('電文格式').click()
   await page.getByRole('button', { name: 'Z2401..I 38 欄', exact: true }).click()
   await page.locator('.schema-row').first().waitFor()
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 768, height: 900 }, { width: 375, height: 668 }]) {

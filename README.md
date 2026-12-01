@@ -9,7 +9,7 @@ Post Bubi 是可部署於離線主機、免登入使用的 API 測試工具。�
 - HTTP 測案專屬 Cookies，可逐筆啟用、遮蔽值並使用 Environment 變數；見 [Cookies 操作說明](docs/HTTP_REQUEST_COOKIES.md)
 - gRPC unary，支援 server reflection 或已上傳 proto
 - gRPC 可選 UTF-8 定長欄位組包，固定 Label 搭配使用者自訂 Text，避免中文造成後續欄位錯位；見 [定長組包說明](docs/GRPC_FIXED_WIDTH.md)
-- 獨立「組包格式」頁管理 Text，測案選取固定 Label + Text 快照後只填值或從 Body 帶入；見 [格式庫操作](docs/GRPC_FORMAT_LIBRARY.md)
+- 獨立「電文格式」頁管理 Text，可獨立 ZIP 匯出匯入、同名自動改名；測案選取固定 Label + Text 快照後只填值或從 Body 帶入，見 [格式庫操作](docs/GRPC_FORMAT_LIBRARY.md)
 - gRPC BUR 固定格式組包、TBConvert 轉碼、payload preview 與 response 解碼
 - Collection、Folder、Request 保存、排序、複製與 ZIP 匯入匯出
 - Request history、JSON 語法上色、base64 response 欄位解碼

@@ -9,13 +9,13 @@
 - 一般 gRPC Request 可選擇 UTF-8 定長欄位模式，預設關閉；舊明碼、Base64、HTTP、gRPC BUR 行為不變。
 - 每筆 Request 保存 `grpcFixedWidth`：`enabled`、配置名稱及有序 `fields`。每欄包含唯一 key、顯示名稱、CHAR / NUMBER、length、decimal 與字串 value；新版另有 `layout`、`textFormatId`、`textFormatVersion`。設定隨保存、複製、Workspace / Collection / Request ZIP 保留，不改 ZIP schema；Text 格式庫另存 H2 新表。
 - 僅內建固定 REQ_LABEL_FSAP 44 欄 / 168 bytes，Text 為使用者格式，沒有預建業務格式。Z2401..I 是本機資料的範例：38 欄 / 508 bytes，加 Label 共 82 欄 / 676 bytes；原先 39 欄舊測案仍保留完整快照可執行。Z2401 schema 僅作測試 fixture，不包入 JAR、不啟動補建、不提供 preset API；本機格式由既有測案一次性另存至 H2。範例來自本次提供的目錄版本，不宣稱適用所有部署版本；order=69 明確固定為 BONDNO → NAME。不載入或執行使用者 Java，不加入 NIS / tx-control 依賴。
-- 在獨立「組包格式」頁新增、刪除及上下移動 Text 欄位；測案只選取快照、填值，不直接改 schema。固定 Label 不可改定義。格式更新 / 刪除不改既有測案，不提供跨 Request 動作規則模板。
+- 在獨立「電文格式」頁新增、刪除及上下移動 Text 欄位；測案只選取快照、填值，不直接改 schema。固定 Label 不可改定義。格式更新 / 刪除不改既有測案，不提供跨 Request 動作規則模板。
 - 第一階段只支援 UTF8 + TEXT + 啟用 Base64。BUR / BIG5、帶正負號數字、VO 原始碼自動匯入與任意 posfg / array 結構列為後續候選，不在此版默默推斷。
 
 ## 操作
 
 1. 在一般 gRPC Settings 勾選「UTF-8 定長欄位組包」，同時啟用 Base64；Body 可切換「欄位」與「JSON」。JSON 保留整份 gRPC envelope，data 在執行時由欄位產生。
-2. 先在「組包格式」新增並保存 Text，或從既有測案「另存 Text 格式」；Body 選取已保存的 Text 後，分 Label / Text 填值。欄位值支援 `{{variable}}`；欄位清單可搜尋，顯示起訖 byte，長清單在內容區捲動。格式庫不保存測案值。
+2. 先在「電文格式」新增並保存 Text，或從既有測案「另存 Text 格式」；Body 選取已保存的 Text 後，分 Label / Text 填值。欄位值支援 `{{variable}}`；欄位清單可搜尋，顯示起訖 byte，長清單在內容區捲動。格式庫不保存測案值。
 3. 「從 Body 帶入」必須驗證現有 data 的總長、每欄 UTF-8 邊界、NUMBER 格式及小數位，全部正確才更新欄位；不得自動修剪或補整份錯誤電文。只匯入明碼，不嘗試猜測 Base64。
 4. 預覽只呼叫本機組包 API，不連目標、不寫 History、不預留序號；顯示總 byte 數、每欄位置、原始使用量與補值量，以及組包後 data。
 5. 單次送出沿用「準備 → 更新規則值 → 儲存 → 正式發送」；Batch 沿用預留 N 筆並送出原始快照，停用規則仍會組包。CLI run-grpc 讀取同樣配置。停用定長模式後沿用 JSON 原始 data，不自動把解析過的 Environment 寫回原始 Body。

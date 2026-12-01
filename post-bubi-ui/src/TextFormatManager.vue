@@ -1,7 +1,11 @@
 <template>
-  <section id="format-manager" class="format-manager" tabindex="-1" aria-label="組包格式管理">
+  <section id="format-manager" class="format-manager" tabindex="-1" aria-label="電文格式管理">
     <aside class="format-catalog" aria-label="Text 格式清單">
-      <div class="format-catalog-title"><h1>Text 格式</h1><button class="icon-action-button" type="button" title="新增 Text 格式" aria-label="新增 Text 格式" :disabled="busy" @click="newDraft()"><Plus :size="17" /></button></div>
+      <div class="format-catalog-title"><h1>Text 格式</h1><div class="format-catalog-actions">
+        <button class="icon-action-button" type="button" title="匯入 Text 格式" aria-label="匯入 Text 格式" :disabled="busy" @click="importInput?.click()"><Upload :size="17" /></button>
+        <button class="icon-action-button" type="button" title="新增 Text 格式" aria-label="新增 Text 格式" :disabled="busy" @click="newDraft()"><Plus :size="17" /></button>
+      </div></div>
+      <input ref="importInput" type="file" accept=".zip,application/zip" aria-label="匯入 Text 格式檔案" hidden :disabled="busy" @change="importFormat" />
       <input v-model="search" type="search" aria-label="搜尋 Text 格式" placeholder="搜尋格式" />
       <div class="format-catalog-items">
         <button v-for="format in visibleFormats" :key="format.id" type="button" class="format-catalog-item" :class="{ active: selectedId === format.id }" :disabled="busy" @click="select(format)"><FileSliders :size="16" /><span>{{ format.name }}</span><small>{{ format.fields.length }} 欄</small></button>
@@ -13,6 +17,7 @@
       <header class="format-design-header">
         <div><h2>{{ selectedId ? '編輯 Text 格式' : '新增 Text 格式' }}<span v-if="dirty" class="format-dirty" aria-label="格式未儲存">未儲存</span></h2><span>{{ draft.version == null ? '草稿' : `版本 ${draft.version + 1}` }}</span></div>
         <div class="format-design-actions">
+          <button class="icon-action-button" type="button" :title="dirty ? '先儲存變更後再匯出 Text 格式' : '匯出 Text 格式'" aria-label="匯出 Text 格式" :disabled="busy || dirty || !selectedId" @click="exportFormat"><Download :size="17" /></button>
           <button class="icon-action-button" type="button" title="建立格式副本" aria-label="建立格式副本" :disabled="busy" @click="copyDraft"><Copy :size="17" /></button>
           <button class="icon-danger-button" type="button" title="刪除 Text 格式" aria-label="刪除 Text 格式" :disabled="busy || !selectedId" @click="remove"><Trash2 :size="17" /></button>
           <button class="icon-action-button" type="button" title="還原格式編輯" aria-label="還原格式編輯" :disabled="busy || !dirty" @click="revert"><RotateCcw :size="17" /></button>
@@ -30,18 +35,22 @@
 </template>
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { Copy, FileSliders, LoaderCircle, Plus, RotateCcw, Save, Trash2 } from '@lucide/vue'
+import { Copy, Download, FileSliders, LoaderCircle, Plus, RotateCcw, Save, Trash2, Upload } from '@lucide/vue'
 import FixedWidthSchemaEditor from './FixedWidthSchemaEditor.vue'
 const props = defineProps({ seed: Object })
 const emit = defineEmits(['changed'])
 const formats = ref([]), label = ref(null), selectedId = ref(null), search = ref(''), busy = ref(false)
 const generation = ref(0), message = ref(''), error = ref(false)
+const importInput = ref(null)
 const draft = ref({ name: '', description: '', fields: [] })
 const saved = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== saved.value)
 const visibleFormats = computed(() => formats.value.filter((format) => format.name.toLowerCase().includes(search.value.toLowerCase())))
 async function api(path, value, method = 'GET') {
   const response = await fetch(`/api/grpc/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: value === undefined ? undefined : JSON.stringify(value) })
+  return jsonResponse(response)
+}
+async function jsonResponse(response) {
   if (response.status === 204) return null
   const result = await response.json()
   if (!response.ok) throw new Error(`${result.code || response.status}: ${result.message || '操作失敗'}`)
@@ -83,6 +92,35 @@ async function remove() {
   busy.value = true
   try { await api(`text-formats/${selectedId.value}`, undefined, 'DELETE'); formats.value = await api('text-formats'); load(formats.value[0] || { name: '', fields: [] }); message.value = '格式已刪除，測案快照不變'; emit('changed') }
   catch (exception) { message.value = exception.message; error.value = true }
+  finally { busy.value = false }
+}
+async function exportFormat() {
+  if (busy.value || dirty.value || !selectedId.value) return
+  busy.value = true; message.value = ''; error.value = false
+  try {
+    const response = await fetch(`/api/grpc/text-formats/${selectedId.value}/export`)
+    if (!response.ok) await jsonResponse(response)
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url; link.download = `post-bubi-text-format-${selectedId.value}.zip`
+    link.click(); URL.revokeObjectURL(url)
+    message.value = 'Text 格式已匯出'
+  } catch (exception) { message.value = exception.message; error.value = true }
+  finally { busy.value = false }
+}
+async function importFormat(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file || busy.value) return
+  if (file.size > 2 * 1024 * 1024) { message.value = 'ZIP 檔不可超過 2 MiB。'; error.value = true; return }
+  if (!canLeave()) return
+  busy.value = true; message.value = ''; error.value = false
+  try {
+    const form = new FormData(); form.append('file', file)
+    const result = await jsonResponse(await fetch('/api/grpc/text-formats/import', { method: 'POST', body: form }))
+    formats.value = await api('text-formats')
+    load(result); search.value = ''; message.value = `Text 格式已匯入：${result.name}`; emit('changed')
+  } catch (exception) { message.value = exception.message; error.value = true }
   finally { busy.value = false }
 }
 onMounted(async () => {

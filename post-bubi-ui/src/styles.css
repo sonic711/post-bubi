@@ -2120,6 +2120,7 @@ textarea:disabled {
 .format-catalog { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; border-right: 1px solid var(--border); padding: 16px 12px; background: var(--surface-subtle); }
 .format-catalog-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .format-catalog-title h1 { font-size: 15px; margin: 0; }
+.format-catalog-actions { display: flex; gap: 4px; }
 .format-catalog > input { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 8px; font-size: 12px; }
 .format-catalog-items { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: auto; flex: 1; }
 .format-catalog-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 8px; border: 0; border-left: 2px solid transparent; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }

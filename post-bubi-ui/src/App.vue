@@ -1,5 +1,5 @@
 <template>
-  <a class="skip-link" :href="formatPage ? '#format-manager' : '#request-editor'" @click.prevent="focusActiveWorkspace">{{ formatPage ? '跳到組包格式' : '跳到請求工作區' }}</a>
+  <a class="skip-link" :href="formatPage ? '#format-manager' : '#request-editor'" @click.prevent="focusActiveWorkspace">{{ formatPage ? '跳到電文格式' : '跳到請求工作區' }}</a>
   <main class="workspace" :style="workspaceStyle" :class="{ 'mobile-nav-open': mobileNavigationOpen, 'show-format-page': formatPage }">
       <header class="app-header">
         <button class="icon-action-button mobile-nav-toggle" type="button" title="開啟工作區導覽" aria-label="開啟工作區導覽" :aria-expanded="mobileNavigationOpen" aria-controls="workspace-sidebar" @click="mobileNavigationOpen = !mobileNavigationOpen"><PanelLeft :size="20" aria-hidden="true" /></button>
@@ -12,7 +12,7 @@
         </div>
         <nav class="workspace-page-nav" aria-label="工作區頁面">
           <button type="button" title="工作台" aria-label="工作台" :aria-current="!formatPage ? 'page' : undefined" @click="navigateWorkspacePage(false)"><PanelLeft :size="16" /><span>工作台</span></button>
-          <button type="button" title="組包格式" aria-label="組包格式" :aria-current="formatPage ? 'page' : undefined" @click="openTextFormats(false)"><TableProperties :size="16" /><span>組包格式</span></button>
+          <button type="button" title="電文格式" aria-label="電文格式" :aria-current="formatPage ? 'page' : undefined" @click="openTextFormats(false)"><TableProperties :size="16" /><span>電文格式</span></button>
         </nav>
         <div class="workspace-location"><span class="header-divider"></span><Archive :size="15" aria-hidden="true" /><span>個人工作區</span></div>
         <div class="app-header-actions">
