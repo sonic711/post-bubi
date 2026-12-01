@@ -1,5 +1,6 @@
 import { applyEdits } from 'jsonc-parser'
 import { jsonSourceTree } from './json-source.mjs'
+import { mergePreparedFixedWidth } from './fixed-width.mjs'
 
 function pointerNode(root, pointer) {
   let node = root
@@ -24,10 +25,11 @@ export function mergePreparedValues(source, prepared, pointers) {
   return applyEdits(source, edits)
 }
 
-export async function prepareFieldRuleDispatch({ type, payload, sourceBody, increment = 1, prepare }) {
+export async function prepareFieldRuleDispatch({ type, payload, sourceBody, sourceFixedWidth, increment = 1, prepare }) {
   const rules = (type === 'GRPC_BUR' ? payload.settings?.fieldRules : payload.fieldRules) || []
   const changingRules = rules.filter((rule) => rule?.enabled === true && rule.action !== 'NONE')
-  if (!changingRules.length) return { payload, executionPayload: payload, changed: false }
+  const fixedWidth = type === 'GRPC' && payload.fixedWidth?.enabled
+  if (!changingRules.length && !fixedWidth) return { payload, executionPayload: payload, changed: false }
   if (!Number.isInteger(increment) || increment < 1 || increment > 2147483647) throw new Error('預留筆數必須為有效正整數。')
   const appliedRules = rules.map((rule) => rule?.enabled ? { ...rule, action: 'NONE' } : rule)
   if (type === 'GRPC_BUR') {
@@ -40,6 +42,11 @@ export async function prepareFieldRuleDispatch({ type, payload, sourceBody, incr
   const response = await prepare(type === 'GRPC' ? '/api/grpc/prepare' : '/api/http/prepare',
     { ...payload, fieldRuleIncrement: increment })
   if (typeof response.body !== 'string') throw new Error('未取得準備完成的 Request Body。')
+  if (fixedWidth) {
+    return { payload, changed: changingRules.length > 0,
+      fixedWidth: mergePreparedFixedWidth(sourceFixedWidth || payload.fixedWidth, response.fixedWidth, rules),
+      executionPayload: { ...payload, body: response.body, fixedWidth: null, fieldRules: appliedRules, fieldRuleIncrement: null } }
+  }
   const pointers = type === 'GRPC' ? ['/payload/data'] : changingRules.map((rule) => rule.path)
   return { payload, changed: true, body: mergePreparedValues(sourceBody, response.body, pointers),
     executionPayload: { ...payload, body: response.body, fieldRules: appliedRules, fieldRuleIncrement: null,

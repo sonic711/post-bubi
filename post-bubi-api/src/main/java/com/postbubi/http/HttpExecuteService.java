@@ -15,7 +15,9 @@ import javax.net.ssl.SSLContext;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
@@ -25,6 +27,8 @@ import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.net.URIBuilder;
@@ -79,7 +83,7 @@ public class HttpExecuteService {
                 .build();
 
         long startNanos = System.nanoTime();
-        try (CloseableHttpClient client = createClient(Boolean.TRUE.equals(request.ignoreSslVerification()), requestConfig)) {
+        try (CloseableHttpClient client = createClient(Boolean.TRUE.equals(request.ignoreSslVerification()), requestConfig, uri)) {
             execution.registerCancellationAction(() -> closeQuietly(client));
             throwIfCancelled(execution);
             HttpExecuteResponse executeResponse = client.execute(httpRequest, response -> {
@@ -242,12 +246,18 @@ public class HttpExecuteService {
         return builder.build();
     }
 
-    private CloseableHttpClient createClient(boolean ignoreSslVerification, RequestConfig requestConfig) throws Exception {
+    private CloseableHttpClient createClient(boolean ignoreSslVerification, RequestConfig requestConfig, URI origin) throws Exception {
+        HttpClientBuilder builder = HttpClients.custom()
+                .disableAutomaticRetries()
+                .setDefaultRequestConfig(requestConfig)
+                .addExecInterceptorAfter(ChainElement.REDIRECT.name(), "request-cookie-origin", (request, scope, chain) -> {
+                    if (request.containsHeader(HttpHeaders.COOKIE) && !sameOrigin(origin, scope.route.getTargetHost())) {
+                        request.removeHeaders(HttpHeaders.COOKIE);
+                    }
+                    return chain.proceed(request, scope);
+                });
         if (!ignoreSslVerification) {
-            return HttpClients.custom()
-                    .disableAutomaticRetries()
-                    .setDefaultRequestConfig(requestConfig)
-                    .build();
+            return builder.build();
         }
 
         SSLContext sslContext = SSLContextBuilder.create()
@@ -261,11 +271,17 @@ public class HttpExecuteService {
                 .setSSLSocketFactory(sslSocketFactory)
                 .build();
 
-        return HttpClients.custom()
-                .disableAutomaticRetries()
-                .setConnectionManager(connectionManager)
-                .setDefaultRequestConfig(requestConfig)
-                .build();
+        return builder.setConnectionManager(connectionManager).build();
+    }
+
+    private boolean sameOrigin(URI origin, HttpHost target) {
+        return origin.getScheme().equalsIgnoreCase(target.getSchemeName())
+                && origin.getHost().equalsIgnoreCase(target.getHostName())
+                && effectivePort(origin.getPort(), origin.getScheme()) == effectivePort(target.getPort(), target.getSchemeName());
+    }
+
+    private int effectivePort(int port, String scheme) {
+        return port != -1 ? port : "https".equalsIgnoreCase(scheme) ? 443 : 80;
     }
 
     private byte[] readBody(HttpEntity entity) throws IOException {

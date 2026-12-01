@@ -2,8 +2,11 @@ package com.postbubi.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -12,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -89,6 +94,48 @@ class HttpExecuteIntegrationTest {
         assertThat(history.get(0).path("statusCode").asInt()).isEqualTo(200);
         assertThat(history.get(0).path("success").asBoolean()).isTrue();
         assertThat(history.get(0).path("responseBodyPreview").asText()).contains("\"status\"");
+    }
+
+    @Test
+    void retainsExplicitCookieOnlyOnSameOriginRedirect() throws Exception {
+        HttpServer entry = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        HttpServer other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            entry.createContext("/same", exchange -> redirect(exchange, entry.getAddress().getPort()));
+            entry.createContext("/cross", exchange -> redirect(exchange, other.getAddress().getPort()));
+            entry.createContext("/target", HttpExecuteIntegrationTest::echoCookie);
+            other.createContext("/target", HttpExecuteIntegrationTest::echoCookie);
+            entry.start();
+            other.start();
+            for (String path : new String[]{"same", "cross"}) {
+                ResponseEntity<String> response = postJson("/api/http/execute", """
+                        {"method":"GET", "url":"http://127.0.0.1:%d/%s", "followRedirects":true,
+                         "headers":[{"name":"cOoKiE","value":"sid=fixture","enabled":true}]}
+                        """.formatted(entry.getAddress().getPort(), path));
+                assertThat(response.getStatusCode()).as("redirect %s: %s", path, response.getBody()).isEqualTo(HttpStatus.OK);
+                assertThat(objectMapper.readTree(response.getBody()).path("body").asText())
+                        .isEqualTo(path.equals("same") ? "sid=fixture" : "null");
+            }
+        } finally {
+            entry.stop(0);
+            other.stop(0);
+        }
+    }
+
+    private static void redirect(HttpExchange exchange, int port) throws IOException {
+        try (exchange) {
+            exchange.getResponseHeaders().set("Location", "http://127.0.0.1:" + port + "/target");
+            exchange.getResponseHeaders().set("Connection", "close");
+            exchange.sendResponseHeaders(302, -1);
+        }
+    }
+
+    private static void echoCookie(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            byte[] body = String.valueOf(exchange.getRequestHeaders().getFirst("Cookie")).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+        }
     }
 
     @Test

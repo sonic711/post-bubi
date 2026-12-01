@@ -1,6 +1,7 @@
 package com.postbubi.web;
 
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -9,7 +10,9 @@ import com.postbubi.execution.ExecutionCancellationService;
 import com.postbubi.execution.ExecutionCancellationService.ExecutionHandle;
 import com.postbubi.grpc.GrpcExecuteService;
 import com.postbubi.web.dto.GrpcExecuteRequest;
-import com.postbubi.web.dto.FieldRulePrepareResponse;
+import com.postbubi.web.dto.GrpcPrepareResponse;
+import com.postbubi.grpc.GrpcFixedWidth;
+import com.postbubi.grpc.GrpcFixedWidthPreview;
 import com.postbubi.web.dto.GrpcExecuteResponse;
 
 @RestController
@@ -28,8 +31,23 @@ public class GrpcExecuteController {
     }
 
     @PostMapping("/prepare")
-    public FieldRulePrepareResponse prepare(@RequestBody GrpcExecuteRequest request) {
-        return new FieldRulePrepareResponse(grpcExecuteService.prepareFieldRuleBody(request));
+    public GrpcPrepareResponse prepare(@RequestBody GrpcExecuteRequest request) {
+        return grpcExecuteService.prepare(request);
+    }
+
+    @GetMapping("/fixed-width/presets/z2401")
+    public GrpcFixedWidth fixedWidthPreset() {
+        return grpcExecuteService.fixedWidthPreset();
+    }
+
+    @PostMapping("/fixed-width/preview")
+    public GrpcFixedWidthPreview previewFixedWidth(@RequestBody GrpcExecuteRequest request) {
+        return grpcExecuteService.previewFixedWidth(request);
+    }
+
+    @PostMapping("/fixed-width/import-body")
+    public GrpcFixedWidth importFixedWidth(@RequestBody GrpcExecuteRequest request) {
+        return grpcExecuteService.importFixedWidth(request);
     }
 
     @PostMapping("/execute")

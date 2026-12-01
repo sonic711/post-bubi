@@ -14,6 +14,7 @@
     "test:rules": "node --test src/field-rules.test.mjs src/json-source.test.mjs src/http-field-rules.test.mjs",
     "test:ui": "node --test src/workspace-ui.test.mjs",
     "test:headers": "node --test src/raw-headers.test.mjs",
+    "test:fixed": "node --test src/fixed-width.test.mjs",
     "test:e2e": "node tests/workspace.e2e.mjs"
   },
   "dependencies": {

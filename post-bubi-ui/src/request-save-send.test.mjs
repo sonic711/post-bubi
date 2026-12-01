@@ -20,6 +20,7 @@ function editor(options = {}) {
     collections: { value: [{ id: 2, requests: [{ id: 7, sortOrder: 9 }] }] },
     payload: { body: '{{message}}', headers: [{ name: 'X-Test', value: 'saved' }] },
     fieldRuleValidationMessage: () => options.validationError || '',
+    cookieValidationMessage: () => options.cookieError || '',
     readableError: (error) => error.message,
     cacheCurrentResponse: () => {},
     nextTick: async () => {},
@@ -97,6 +98,14 @@ test('invalid enabled field rules prevent both saving and sending', async () => 
   await context.sendCurrentRequest()
   assert.equal(calls.length, 0)
   assert.match(context.errorText.value, /欄位規則範圍不可重疊/)
+  assert.equal(context.hasUnsavedChanges.value, true)
+})
+
+test('invalid enabled cookies prevent both saving and sending', async () => {
+  const { context, calls } = editor({ cookieError: '第 2 筆 Cookie：請填寫 Cookie 名稱。' })
+  await context.sendCurrentRequest()
+  assert.equal(calls.length, 0)
+  assert.match(context.errorText.value, /第 2 筆 Cookie/)
   assert.equal(context.hasUnsavedChanges.value, true)
 })
 

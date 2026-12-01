@@ -82,6 +82,7 @@ public class GrpcBurExecuteService {
                 false,
                 normalizeTimeout(request.timeoutMillis()),
                 List.of(),
+                null,
                 null
         );
         GrpcExecuteResponse grpcResponse = grpcExecuteService.execute(grpcRequest, execution);

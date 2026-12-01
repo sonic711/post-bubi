@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { renderJsonSource, utf8SourceRanges } from './json-source.mjs'
+import { withRequestCookies } from './request-cookies.mjs'
 
 const source = await readFile(new URL('./App.vue', import.meta.url), 'utf8')
 function editor() {
@@ -15,16 +16,20 @@ function editor() {
     tryJsonParse: (value) => { try { return JSON.parse(value) } catch { return null } },
     escapeHtml: (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     resolveExecutionPayload: (value) => value,
-    executePayload: () => ({ fieldRules: context.activeFieldRules.value }),
+    withRequestCookies, parseNameValueLines: () => [], cleanNameValueRows: () => [],
+    cookieRows: { value: [] }, selectedRequestId: { value: 1 }, method: { value: 'GET' }, url: { value: '' }, paramsText: { value: '' },
+    headerRows: { value: [] }, bodyText: { value: '' }, timeoutMillis: { value: 30000 }, followRedirects: { value: true },
+    ignoreSslVerification: { value: false },
     grpcExecutePayload: () => ({ fieldRules: context.activeFieldRules.value }),
     grpcBurExecutePayload: () => ({ settings: { fieldRules: context.activeFieldRules.value, incrementBasicLabelSequence: true,
       messageLayout: 'TOTA_BOX', totaBoxHex: '00 01 02 03 04 05', autoUpdateTcpipLength: true } }),
   }
+  context.fieldRules = context.activeFieldRules
   context.escapeAttribute = context.escapeHtml
   vm.createContext(context)
   for (const name of ['newFieldRuleForType', 'restoreFieldRules', 'ruleColor', 'fieldRuleSummary',
     'fieldRuleValidationMessage', 'collectHttpJsonFieldOptions', 'renderJsonValue',
-    'renderFieldRuleSpan', 'renderJsonPrimitive', 'indent', 'batchExecutePayload', 'batchExecutePayloadForRules', 'loadHistoryItem',
+    'renderFieldRuleSpan', 'renderJsonPrimitive', 'indent', 'batchExecutePayload', 'batchExecutePayloadForRules', 'httpExecutionPayload', 'loadHistoryItem',
     'highlightRequestBody', 'activeJsonFieldRuleMap', 'renderSourceFieldRuleValue', 'renderPayloadBase64JsonValue', 'highlightJson']) {
     const start = source.search(new RegExp(`^function ${name}\\(`, 'm'))
     assert.ok(start >= 0, name)
@@ -63,7 +68,7 @@ test('HTTP History restores saved rules instead of retaining another request rul
   }
   Object.assign(context, { confirmDiscardUnsavedChanges: () => true, clearBatchRunHistory: () => {},
     safeJsonParse: JSON.parse, nameValueToText: () => '', restoreNameValueRows: () => [],
-    restoreFormDataParts: () => [], markEditorSaved: () => {} })
+    restoreFormDataParts: () => [], restoreCookieEditor: () => {}, restoreFixedWidthEditor: () => {}, markEditorSaved: () => {} })
   context.requestType.value = 'GRPC'
   context.fieldRules.value = [rule({ path: '/wrong' })]
   context.loadHistoryItem({ requestJson: JSON.stringify({ fieldRules: [rule()] }) })
@@ -109,6 +114,17 @@ for (const type of ['HTTP', 'GRPC', 'GRPC_BUR']) {
     assert.equal((type === 'GRPC_BUR' ? enabled.settings.fieldRules : enabled.fieldRules).length, 1)
   })
 }
+
+test('HTTP Batch removes opted-out rules before resolving Environment variables', () => {
+  const context = editor()
+  context.fieldRules.value = [rule({ name: '{{missingRuleName}}' })]
+  context.resolveExecutionPayload = (payload) => {
+    assert.ok(!JSON.stringify(payload).includes('{{missingRuleName}}'))
+    return payload
+  }
+  context.batchUseFieldRules.value = false
+  assert.equal(context.batchExecutePayload().fieldRules.length, 0)
+})
 
 test('gRPC highlighting supports multiple UTF-8 ranges without changing JSON text', () => {
   const context = editor()

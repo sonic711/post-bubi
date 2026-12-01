@@ -193,6 +193,8 @@ gRPC 與 gRPC BUR 的 Port editor 必須接受數字或 `{{variable}}`；Environ
 
 HTTP Headers 支援從瀏覽器複製的 Raw 文字批次匯入。2026-11-05 起依 [HTTP_RAW_HEADERS.md](HTTP_RAW_HEADERS.md) 實作解析預覽、合併 / 取代、錯誤行號、協定 / 連線欄位略過，以及未儲存、保存 / ZIP / 單次 / Batch / cURL 相容；此功能僅前端、不新增 API 或 H2 schema。
 
+HTTP 測案可在獨立 Cookies 分頁設定名稱、值及啟用狀態，保存於 `payloadJson.cookies`。專屬 Cookies 生效時取代本次執行的手動 Cookie header，不修改 Headers；單次、Batch 與 cURL 處理一致。值支援 Environment 模板，明碼保存及分享限制、redirect 與驗收見 [HTTP_REQUEST_COOKIES.md](HTTP_REQUEST_COOKIES.md)。
+
 ### 5.1 Request
 
 HTTP 第一版必須支援：
@@ -290,6 +292,8 @@ HTTP Request editor 必須提供 cURL 匯出與複製功能，第一版只產生
 - cURL 產生、顯示與複製不得寫入 application log、Request History 或 Batch Result。
 
 ## 6. gRPC 功能規格
+
+2026-12-01 起依 [GRPC_FIXED_WIDTH.md](GRPC_FIXED_WIDTH.md) 新增可選 UTF-8 定長欄位組包。每筆測案保存有序欄位與明碼值，逐欄補齊 byte 長度，再套規則與 Base64；單次、Batch、CLI 共用後端邏輯。內建 Z2401..I / REQ_LABEL_FSAP 配置，其他模式預設不變，不修改目標系統。
 
 ### 6.1 第一版支援範圍
 

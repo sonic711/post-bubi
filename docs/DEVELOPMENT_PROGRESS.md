@@ -1,6 +1,6 @@
 # Post Bubi 開發進度
 
-最後整理日期：2026-11-05
+最後整理日期：2026-12-01
 
 本文只記錄目前可用狀態、驗證方式與已知限制。歷史異動由 Git commit 保存，不在此重複累積逐輪開發日誌。
 
@@ -14,8 +14,9 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 | 單一 executable JAR | 完成 | UI、TBConvert、CodeTable 均包含於 JAR |
 | H2 持久化 | 完成 | Workspace 整合測試 |
 | Collection / Folder / Request | 完成 | CRUD、Collection 排序與改名、跨 Collection Request 移動、複製、刪除整合測試 |
-| HTTP request | 完成，Raw Headers 待 Windows 實機驗收 | GET/POST、headers 與 Raw 批次匯入、body、form-data、history、timeout 與取消整合測試 |
+| HTTP request | 完成，Cookies 與 Raw Headers 待使用者實機驗收 | GET/POST、headers 與 Raw 批次匯入、Cookies、body、form-data、history、timeout 與取消整合測試 |
 | gRPC unary | 完成 | reflection、本機 proto、timeout、取消與可選 `payload.data` UTF-8 Base64 編碼整合測試 |
+| gRPC UTF-8 定長組包 | 自動化與 JAR 完成，待實際目標驗收 | Z2401 / 676 bytes、逐欄編輯、preview / 嚴格帶入、中文 byte padding、decimal、規則、單次 / Batch / CLI；見 `GRPC_FIXED_WIDTH.md` |
 | gRPC BUR | 自動化完成，TOTA BOX 待真實目標驗收 | MCS / TOTA BOX、可選 TCPIP packed BCD 長度、preview、單次 / 三種 Batch、TBConvert、內建 CodeTable 與取消機制 |
 | Proto 管理 | 完成 | upload、list、inspect、ZIP import/export 測試 |
 | Workspace / Collection / Request ZIP | 完成 | schema v3、單一 Request 最小封存、指定位置匯入、資源與 Proto ID 重映射、舊版相容 |
@@ -33,6 +34,10 @@ Post Bubi 已達到可供單人日常使用的 HTTP、gRPC unary 與 gRPC BUR �
 | 一般 gRPC BUR Response（B） | 還原完成，待使用者驗收 | `charsets=BUR` Base64 bytes → TBConvert UTF-8、Body 回填與原始值 tooltip、Decoded 個別錯誤、Batch 保存 |
 
 ## 下一階段
+
+2026-12-01 已依 `GRPC_FIXED_WIDTH.md` 實作一般 gRPC UTF-8 定長欄位組包，內建 Z2401..I 的 39 欄 / 676 bytes。後端 73 項、前端 82 項、7 支瀏覽器腳本共 52 組檢查通過，正式 JAR 已以 `--offline` 重建。已驗證真實本機 gRPC bytes、單次 / 三種 Batch / CLI、序號預留、變數保存、複製 / ZIP，以及原始中文 ZIP 的唯讀候選修正 byte-for-byte 往返；瀏覽器亦驗證不可達目標失敗不回退。真實目標與 Windows 待使用者驗收；不修改 NIS、tx-control、Gateway。本次已取得使用者授權，連同先前 Cookies 異動提交並推送至所有 remote（origin、bt）；後續新異動仍須另行取得同意。參考專案、資料庫與本機匯出的測案不納入提交。
+
+2026-11-16 新增 HTTP 測案專屬 Cookies。後端 64 項、前端 76 項、6 支瀏覽器腳本共 45 組檢查通過；`--offline` JAR 建置成功。使用隔離 H2 與本機接收端驗證單次、Batch、Bash cURL、同／跨 origin redirect、遮蔽、測案複製與 Request ZIP 往返；使用者可依 [Cookies 操作說明](HTTP_REQUEST_COOKIES.md) 驗收，Windows PowerShell 與真實目標仍待確認。此次異動於 2026-12-01 取得使用者提交及推送授權，與定長組包功能一併提交。
 
 2026-11-05 已完成 HTTP Raw Headers 批次匯入，操作與解析政策見 `HTTP_RAW_HEADERS.md`。已驗證前端解析 / 預覽 / 合併及取代、保存、排序、真實 HTTP / Batch / Bash cURL 與 Request ZIP，並修正 cURL 空值 Header 被當作刪除的問題。後端 63 項、前端 69 項、瀏覽器 38 組通過，正式單一 JAR 已重建；下一步為使用者以實際瀏覽器 Raw 內容驗收，Windows 原生剪貼簿與 PowerShell 執行仍待確認。使用者已授權此次 commit 並推送至所有 remote（`origin`、`bt`）；後續新異動仍需另外取得同意，不修改或提交 `fsap-gateway/`。
 
@@ -76,6 +81,7 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 - Query params。
 - 多列 header key/value、啟用切換、可見拖曳把手與放置提示排序；可由標題旁圖示收合且偏好保存在 browser local storage；列數過多時只有清單內捲動、新增按鈕保持可見，Response Body 不會被推離工作台。
 - Headers 標題列提供 ClipboardPaste icon，貼上瀏覽器 Request Headers Raw 後先預覽，有效 / 略過 / 錯誤分開顯示；可合併（同名不分大小寫，以新資料為準）或取代全部，保留輸入順序、重複名稱與空值。HTTP 偽標頭及 Host / framing / 連線 / Accept-Encoding 等由 client 管理的欄位略過並顯示原因。非法列禁止整批匯入，取消不改資料，確認後只更新未儲存編輯器；完整政策見 `HTTP_RAW_HEADERS.md`。
+- Cookies 分頁可新增、逐列啟用或刪除，值預設遮蔽並支援 `{{variable}}`。啟用列會組成單一 Cookie header，取代本次執行的同名手動 Headers，但不修改原設定；未啟用時沿用手動 Header。隨測案保存、複製與 ZIP；無跨測案 Cookie Jar，明碼保存與分享注意事項見 `HTTP_REQUEST_COOKIES.md`。
 - none、JSON、raw、x-www-form-urlencoded、multipart form-data。
 - File upload 與 form-data file reference。
 - Timeout 預設 30 秒，可於 Settings 調整為 1 至 300 秒；redirect、忽略 SSL certificate verification。
@@ -91,6 +97,7 @@ JSON 上色 / 原文座標不一致及 cURL 未套用 HTTP 欄位規則已於使
 
 ### gRPC unary
 
+- 可選 UTF-8 定長欄位組包（預設關閉），CHAR 按 UTF-8 byte 長度補空白、NUMBER 按整數位 / 小數位補零；超長、非法字元、精度或欄位邊界錯誤會拒絕。Body 可切換欄位 / JSON，欄位搜尋、上下排序、預覽與嚴格從 Body 帶入；內建 Z2401..I，配置隨測案保存 / 複製 / ZIP / CLI。單次與 Batch 共用組包和欄位規則準備流程，原始 envelope 與未受規則修改的模板保持不變。BUR / BIG5 組包與 Java VO 自動匯入不在此版範圍，見 `GRPC_FIXED_WIDTH.md`。
 - Settings 自訂 `payload.data` UTF-8 byte 範圍、名稱、顏色及動作；不可切開多位元字元，執行順序為 Environment → 規則 → 可選 Base64；Headless CLI 同樣支援。
 - `payload.*.charsets=BUR` 自動用 TBConvert / CodeTable 解碼為 UTF-8，成功時 Body 回填並保留原始 Base64 tooltip，Decoded 及 Batch 保存個別成功 / 錯誤結果。
 - Plaintext 與 TLS。

@@ -32,6 +32,7 @@ import com.postbubi.execution.ExecutionCancellationService.ExecutionHandle;
 import com.postbubi.fieldrule.RequestFieldRuleService;
 import com.postbubi.web.dto.GrpcExecuteRequest;
 import com.postbubi.web.dto.GrpcExecuteResponse;
+import com.postbubi.web.dto.GrpcPrepareResponse;
 import com.postbubi.web.dto.HttpNameValue;
 import com.postbubi.web.error.ApiException;
 
@@ -46,6 +47,7 @@ public class GrpcExecuteService {
     private final ObjectMapper objectMapper;
     private final RequestFieldRuleService fieldRuleService;
     private final GrpcResponsePayloadDecoder responsePayloadDecoder;
+    private final GrpcFixedWidthCodec fixedWidthCodec;
 
     @Autowired
     public GrpcExecuteService(
@@ -60,6 +62,7 @@ public class GrpcExecuteService {
         this.objectMapper = objectMapper;
         this.fieldRuleService = fieldRuleService;
         this.responsePayloadDecoder = responsePayloadDecoder;
+        this.fixedWidthCodec = new GrpcFixedWidthCodec(objectMapper);
     }
 
     /** Used by the headless CLI, which intentionally has no Decoded response presentation. */
@@ -216,7 +219,30 @@ public class GrpcExecuteService {
 
     public String prepareFieldRuleBody(GrpcExecuteRequest request) {
         String body = request.body() == null || request.body().isBlank() ? "{}" : request.body();
-        return fieldRuleService.applyGrpcPayloadDataRules(body, request.fieldRules(), fieldRuleIncrement(request));
+        if (GrpcFixedWidthCodec.enabled(request.fixedWidth())) {
+            body = fixedWidthCodec.compose(request).body();
+            fixedWidthCodec.validateRules(request.fixedWidth(), request.fieldRules());
+        }
+        body = fieldRuleService.applyGrpcPayloadDataRules(body, request.fieldRules(), fieldRuleIncrement(request));
+        if (GrpcFixedWidthCodec.enabled(request.fixedWidth())) fixedWidthCodec.inspect(request, body);
+        return body;
+    }
+
+    public GrpcPrepareResponse prepare(GrpcExecuteRequest request) {
+        String body = prepareFieldRuleBody(request);
+        return new GrpcPrepareResponse(body, GrpcFixedWidthCodec.enabled(request.fixedWidth()) ? fixedWidthCodec.inspect(request, body) : null);
+    }
+
+    public GrpcFixedWidthPreview previewFixedWidth(GrpcExecuteRequest request) {
+        return fixedWidthCodec.compose(request);
+    }
+
+    public GrpcFixedWidth importFixedWidth(GrpcExecuteRequest request) {
+        return fixedWidthCodec.inspect(request, request.body());
+    }
+
+    public GrpcFixedWidth fixedWidthPreset() {
+        return fixedWidthCodec.preset();
     }
 
     private String prepareRequestBody(GrpcExecuteRequest request) {

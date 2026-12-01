@@ -99,6 +99,7 @@ public class GrpcBatchService {
         if (request == null || request.grpcRequest() == null) {
             throw badRequest("GRPC_BATCH_REQUEST_REQUIRED", "批次執行需要 gRPC 請求內容。");
         }
+        if (GrpcFixedWidthCodec.enabled(request.grpcRequest().fixedWidth())) grpcExecuteService.prepareFieldRuleBody(request.grpcRequest());
         return start(GrpcBatchProtocol.GRPC, request.requestId(), withoutExecutionId(request.grpcRequest()),
                 request.mode(), request.totalCount(), request.maxConcurrency(), request.intervalMillis(), request.deadlineMillis());
     }
@@ -495,7 +496,7 @@ public class GrpcBatchService {
     }
 
     private GrpcExecuteRequest withoutExecutionId(GrpcExecuteRequest request) {
-        return new GrpcExecuteRequest(null, request.host(), request.port(), request.plaintext(), request.ignoreTlsVerification(), request.metadata(), request.protoId(), request.serviceName(), request.methodName(), request.body(), request.encodePayloadDataBase64(), request.timeoutMillis(), request.fieldRules(), null);
+        return new GrpcExecuteRequest(null, request.host(), request.port(), request.plaintext(), request.ignoreTlsVerification(), request.metadata(), request.protoId(), request.serviceName(), request.methodName(), request.body(), request.encodePayloadDataBase64(), request.timeoutMillis(), request.fieldRules(), null, request.fixedWidth());
     }
 
     private GrpcBurExecuteRequest withoutExecutionId(GrpcBurExecuteRequest request) {
@@ -503,7 +504,7 @@ public class GrpcBatchService {
     }
 
     private GrpcExecuteRequest withExecution(GrpcExecuteRequest request, String executionId, int timeoutMillis, int sequenceNumber) {
-        return new GrpcExecuteRequest(executionId, request.host(), request.port(), request.plaintext(), request.ignoreTlsVerification(), request.metadata(), request.protoId(), request.serviceName(), request.methodName(), request.body(), request.encodePayloadDataBase64(), timeoutMillis, request.fieldRules(), sequenceNumber);
+        return new GrpcExecuteRequest(executionId, request.host(), request.port(), request.plaintext(), request.ignoreTlsVerification(), request.metadata(), request.protoId(), request.serviceName(), request.methodName(), request.body(), request.encodePayloadDataBase64(), timeoutMillis, request.fieldRules(), sequenceNumber, request.fixedWidth());
     }
 
     private GrpcBurExecuteRequest withExecution(GrpcBurExecuteRequest request, String executionId, int timeoutMillis, int sequenceNumber) {

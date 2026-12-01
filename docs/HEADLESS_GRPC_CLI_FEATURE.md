@@ -47,6 +47,8 @@ Request、Collection 或 Environment 名稱必須完全相符。找不到、重�
 
 CLI 保留原始 response JSON，不執行 UI 專用 BUR Decoded 顯示；欄位規則詳見 `REQUEST_FIELD_RULES.md`。
 
+2026-12-01 起亦讀取匯出測案的 `grpcFixedWidth` 配置，啟用時與 UI 共用 UTF-8 定長組包 → byte 規則 → Base64 流程，無須新增 CLI 參數。欄位 value 可用 `--var`，未啟用的配置不解析其中模板；啟用時 JSON 原始 data 不作為送出來源。第一階段僅 UTF8 / TEXT，詳見 `GRPC_FIXED_WIDTH.md`。
+
 ## Exit Code
 
 | Code | 意義 |

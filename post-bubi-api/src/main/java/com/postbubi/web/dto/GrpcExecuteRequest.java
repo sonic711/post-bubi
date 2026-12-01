@@ -3,6 +3,7 @@ package com.postbubi.web.dto;
 import java.util.List;
 
 import com.postbubi.fieldrule.FieldRule;
+import com.postbubi.grpc.GrpcFixedWidth;
 
 public record GrpcExecuteRequest(
         String executionId,
@@ -18,6 +19,7 @@ public record GrpcExecuteRequest(
         Boolean encodePayloadDataBase64,
         Integer timeoutMillis,
         List<FieldRule> fieldRules,
-        Integer fieldRuleIncrement
+        Integer fieldRuleIncrement,
+        GrpcFixedWidth fixedWidth
 ) {
 }

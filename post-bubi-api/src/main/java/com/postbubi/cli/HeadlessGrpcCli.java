@@ -187,6 +187,17 @@ public final class HeadlessGrpcCli {
         Map<String, String> variables = environmentVariables(archive.root().path("environments"), arguments.environment());
         variables.putAll(arguments.overrides());
         ObjectNode resolved = payload.deepCopy();
+        if (resolved.path("grpcFixedWidth").path("enabled").asBoolean(false)) {
+            try {
+                JsonNode body = objectMapper.readTree(text(resolved, "grpcBody", "{}"));
+                if (body instanceof ObjectNode object && object.path("payload") instanceof ObjectNode data) {
+                    data.put("data", "");
+                    resolved.put("grpcBody", objectMapper.writeValueAsString(object));
+                }
+            } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+                // The whole Body may be an Environment template; validate after resolution.
+            }
+        } else resolved.remove("grpcFixedWidth");
         resolveNode(resolved, variables, new ArrayList<>());
         return resolved;
     }
@@ -291,7 +302,8 @@ public final class HeadlessGrpcCli {
                 booleanValue(payload, "grpcEncodePayloadDataBase64", false),
                 integer(payload, "timeoutMillis", 30000),
                 fieldRules(payload),
-                null
+                null,
+                fixedWidth(payload)
         );
         ProtoStorageService storage = new ProtoStorageService(protosDirectory.toString());
         GrpcExecuteService service = new GrpcExecuteService(new GrpcReflectionDescriptorResolver(), new GrpcProtoDescriptorResolver(storage), objectMapper, new RequestFieldRuleService(objectMapper));
@@ -305,6 +317,15 @@ public final class HeadlessGrpcCli {
             return objectMapper.readerForListOf(FieldRule.class).readValue(payload.path("fieldRules"));
         } catch (Exception exception) {
             throw new CliException("HEADLESS_GRPC_FIELD_RULES_INVALID", "Request 欄位規則格式錯誤。", false);
+        }
+    }
+
+    private com.postbubi.grpc.GrpcFixedWidth fixedWidth(ObjectNode payload) {
+        if (!payload.hasNonNull("grpcFixedWidth")) return null;
+        try {
+            return objectMapper.treeToValue(payload.path("grpcFixedWidth"), com.postbubi.grpc.GrpcFixedWidth.class);
+        } catch (Exception exception) {
+            throw new CliException("HEADLESS_GRPC_FIXED_WIDTH_INVALID", "Request 定長欄位配置格式錯誤。", false);
         }
     }
 

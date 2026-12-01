@@ -438,6 +438,7 @@
           >
             <component :is="tab.icon" :size="14" aria-hidden="true" />{{ tab.label }}
             <span v-if="tab.key === 'headers' && requestType === 'HTTP' && enabledHeaderCount" class="tab-count">{{ enabledHeaderCount }}</span>
+            <span v-if="tab.key === 'cookies' && enabledCookies.length" class="tab-count">{{ enabledCookies.length }}</span>
           </button>
         </nav>
         <div id="request-editor-content" class="editor-content" role="tabpanel" :aria-labelledby="`request-tab-${activeRequestTab}`">
@@ -503,6 +504,7 @@
             </div>
             <div v-if="headersExpanded" class="key-value-editor">
               <div class="key-value-scroll">
+                <p v-if="cookieHeaderOverridden" class="cookie-precedence">Cookie header 以 Cookies 分頁為準。</p>
                 <div class="key-value-header">
                   <span></span>
                   <span></span>
@@ -545,6 +547,37 @@
             <textarea v-if="requestType === 'GRPC'" v-model="grpcMetadataText" spellcheck="false" aria-label="Metadata"></textarea>
             <textarea v-else v-model="grpcBurMetadataText" spellcheck="false" aria-label="gRPC BUR Metadata"></textarea>
           </template>
+        </div>
+
+        <div v-if="activeRequestTab === 'cookies' && requestType === 'HTTP'" class="editor-pane cookies-pane">
+          <div class="headers-pane-heading">
+            <span>Cookies</span>
+            <button class="icon-action-button cookie-visibility" type="button" title="顯示 Cookie 值"
+              aria-label="顯示 Cookie 值" :aria-pressed="cookieValuesVisible" :disabled="!cookieRows.length"
+              @click="cookieValuesVisible = !cookieValuesVisible">
+              <component :is="cookieValuesVisible ? EyeOff : Eye" :size="17" aria-hidden="true" />
+            </button>
+            <button class="icon-action-button" type="button" title="新增 Cookie" aria-label="新增 Cookie" @click="addCookieRow">
+              <Plus :size="17" aria-hidden="true" />
+            </button>
+          </div>
+          <div class="cookie-scroll">
+            <p v-if="cookieHeaderOverridden" class="cookie-precedence">這些 Cookies 會取代本次送出的 Cookie header。</p>
+            <p v-if="!cookieRows.length" class="cookie-empty">尚未設定 Cookie</p>
+            <div v-else class="cookie-columns" aria-hidden="true"><span></span><span>名稱</span><span>值</span><span></span></div>
+            <div v-for="(row, index) in cookieRows" :key="row.id" class="cookie-row" :class="{ 'cookie-disabled': !row.enabled }">
+              <input v-model="row.enabled" type="checkbox" :aria-label="`啟用 Cookie ${index + 1}`" />
+              <input :id="`cookie-name-${row.id}`" v-model="row.name" :aria-label="`Cookie 名稱 ${index + 1}`" placeholder="session"
+                spellcheck="false" autocapitalize="off" autocomplete="off" :aria-invalid="Boolean(cookieRowErrors[index])"
+                :aria-describedby="cookieRowErrors[index] ? `cookie-error-${row.id}` : undefined" />
+              <input v-model="row.value" :type="cookieValuesVisible ? 'text' : 'password'" :aria-label="`Cookie 值 ${index + 1}`"
+                placeholder="{{sessionId}}" spellcheck="false" autocapitalize="off" autocomplete="off"
+                :aria-invalid="Boolean(cookieRowErrors[index])" :aria-describedby="cookieRowErrors[index] ? `cookie-error-${row.id}` : undefined" />
+              <button class="icon-danger-button" type="button" title="刪除 Cookie" :aria-label="`刪除 Cookie ${index + 1}`"
+                @click="removeCookieRow(row.id)"><Trash2 :size="16" aria-hidden="true" /></button>
+              <p v-if="cookieRowErrors[index]" :id="`cookie-error-${row.id}`" class="cookie-row-error">{{ cookieRowErrors[index] }}</p>
+            </div>
+          </div>
         </div>
 
         <div v-if="activeRequestTab === 'body'" class="editor-pane body-pane">
@@ -595,12 +628,22 @@
             <button class="secondary-button add-row-button" type="button" @click="addFormDataPart"><Plus :size="16" aria-hidden="true" />新增欄位</button>
           </div>
           <div v-if="requestType === 'GRPC'" class="json-editor-header">
-            <label class="grpc-body-label">JSON Request</label>
-            <button class="secondary-button compact-button" type="button" @click="formatActiveJson">
+            <label class="grpc-body-label">{{ showFixedWidthEditor ? 'UTF-8 定長欄位' : 'JSON Request' }}</label>
+            <div v-if="grpcFixedWidth.enabled" class="fixed-width-mode" role="group" aria-label="gRPC Body 檢視">
+              <button type="button" :aria-pressed="grpcBodyView === 'fields'" @click="grpcBodyView = 'fields'"><TableProperties :size="14" />欄位</button>
+              <button type="button" :aria-pressed="grpcBodyView === 'json'" @click="grpcBodyView = 'json'"><Braces :size="14" />JSON</button>
+            </div>
+            <span v-if="grpcFixedWidth.enabled && !showFixedWidthEditor" class="fixed-width-body-status">data 由定長欄位產生</span>
+            <button v-if="!showFixedWidthEditor" class="secondary-button compact-button" type="button" @click="formatActiveJson">
               <span aria-hidden="true">{ }</span>
               自動排版
             </button>
           </div>
+          <GrpcFixedWidthEditor v-if="showFixedWidthEditor" v-model="grpcFixedWidth"
+            :busy="sending || saving || preparingRequest || batchStarting" :loading="grpcFixedWidthLoading"
+            :preview="grpcFixedWidthPreview" :error="grpcFixedWidthError"
+            @preset="loadFixedWidthPreset" @preview="runFixedWidthAction('preview')"
+            @import-body="runFixedWidthAction('import-body')" @close-preview="grpcFixedWidthPreview = null" />
           <div v-if="requestType === 'GRPC_BUR'" class="bur-composer">
             <div class="bur-body-header">
               <label>GRPC input 參數</label>
@@ -636,7 +679,7 @@
               <pre>{{ grpcBurPreviewText }}</pre>
             </details>
           </div>
-          <div v-if="isJsonBodyEditor" class="json-editor">
+          <div v-if="isJsonBodyEditor && !showFixedWidthEditor" class="json-editor">
             <pre class="json-highlight" aria-hidden="true" v-html="highlightedBodyText"></pre>
             <textarea
               v-model="activeBodyText"
@@ -681,8 +724,12 @@
             Ignore TLS certificate verification
           </label>
           <label v-if="requestType === 'GRPC'" class="check-line">
-            <input v-model="grpcEncodePayloadDataBase64" type="checkbox" />
+            <input v-model="grpcEncodePayloadDataBase64" type="checkbox" :disabled="grpcFixedWidth.enabled" />
             將 payload.data 編碼為 Base64 後送出
+          </label>
+          <label v-if="requestType === 'GRPC'" class="check-line">
+            <input v-model="grpcFixedWidth.enabled" type="checkbox" @change="toggleGrpcFixedWidth" />
+            UTF-8 定長欄位組包
           </label>
           <label v-if="requestType === 'GRPC'">Proto
             <select v-model="grpcProtoId" aria-label="gRPC Proto"><option value="">使用 Server Reflection</option><option v-for="proto in protos" :key="proto.protoId" :value="proto.protoId">{{ proto.filename }}</option></select>
@@ -1229,9 +1276,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Cookie,
   Copy,
   Download,
   Eye,
+  EyeOff,
   FileCode2,
   FileText,
   Folder,
@@ -1255,6 +1304,7 @@ import {
   Settings,
   Sun,
   Terminal,
+  TableProperties,
   Trash2,
   Timer,
   Upload,
@@ -1264,6 +1314,9 @@ import {
 import { buildCurlCommand as createCurlCommand, hasCurlTemplateVariables } from './curl-command.mjs'
 import { formatJsonSource, renderJsonSource, utf8SourceRanges } from './json-source.mjs'
 import { prepareFieldRuleDispatch } from './request-preparation.mjs'
+import GrpcFixedWidthEditor from './GrpcFixedWidthEditor.vue'
+import { emptyFixedWidth, fixedWidthSourceBody, restoreFixedWidth } from './fixed-width.mjs'
+import { activeCookieRows, cookieRowError, isCookieHeader, serializeCookieRows, withRequestCookies } from './request-cookies.mjs'
 import { combineRawHeaders, parseRawHeaders } from './raw-headers.mjs'
 import postBubiLogo from './assets/post-bubi-logo.png'
 import { copyText, filterCollections, handleTabKeydown, workspaceDialog as vWorkspaceDialog } from './workspace-ui.mjs'
@@ -1273,9 +1326,10 @@ const SIDEBAR_COLLAPSED_WIDTH = 64
 const BATCH_HISTORY_PAGE_SIZE = 20
 const BATCH_ITEM_PAGE_SIZE = 100
 
-const requestTabs = [
+const baseRequestTabs = [
   { key: 'params', label: 'Params', icon: ListFilter },
   { key: 'headers', label: 'Headers', icon: Layers },
+  { key: 'cookies', label: 'Cookies', icon: Cookie },
   { key: 'body', label: 'Body', icon: Braces },
   { key: 'settings', label: 'Settings', icon: Settings },
 ]
@@ -1358,6 +1412,12 @@ const grpcBodyText = ref('{}')
 const grpcPlaintext = ref(true)
 const grpcIgnoreTlsVerification = ref(false)
 const grpcEncodePayloadDataBase64 = ref(false)
+const grpcFixedWidth = ref(emptyFixedWidth())
+const grpcBodyView = ref('json')
+const grpcFixedWidthPreview = ref(null)
+const grpcFixedWidthError = ref('')
+const grpcFixedWidthLoading = ref(false)
+const showFixedWidthEditor = computed(() => requestType.value === 'GRPC' && grpcFixedWidth.value.enabled && grpcBodyView.value === 'fields')
 const grpcBurHost = ref('10.1.11.34')
 const grpcBurPort = ref('50003')
 const grpcBurMetadataText = ref('')
@@ -1382,6 +1442,12 @@ const paramsText = ref('')
 const headersText = ref('Accept=application/json')
 const headerRows = ref([newNameValueRow('Accept', 'application/json')])
 const enabledHeaderCount = computed(() => headerRows.value.filter((row) => row.enabled && row.name.trim()).length)
+const cookieRows = ref([])
+const cookieValuesVisible = ref(false)
+const enabledCookies = computed(() => activeCookieRows(cookieRows.value))
+const cookieRowErrors = computed(() => cookieRows.value.map((row) => cookieRowError(row)))
+const cookieHeaderOverridden = computed(() => enabledCookies.value.length > 0
+  && headerRows.value.some((row) => row.enabled && isCookieHeader(row)))
 const bodyType = ref('none')
 const bodyText = ref('{\n  "name": "Post Bubi"\n}')
 const formDataParts = ref([newFormDataPart()])
@@ -1390,6 +1456,11 @@ const timeoutMillis = ref(30000)
 const followRedirects = ref(true)
 const ignoreSslVerification = ref(true)
 const activeRequestTab = ref('params')
+const requestTabs = computed(() => baseRequestTabs.filter((tab) => tab.key !== 'cookies' || requestType.value === 'HTTP'))
+watch(activeRequestTab, () => { cookieValuesVisible.value = false })
+watch(requestType, (type) => {
+  if (type !== 'HTTP' && activeRequestTab.value === 'cookies') activeRequestTab.value = 'headers'
+})
 const activeResponseTab = ref('body')
 const wrapResponseLines = ref(false)
 const loadingCollections = ref(false)
@@ -1566,9 +1637,7 @@ const batchRequestSummary = computed(() => {
 const curlPreview = computed(() => {
   if (!showCurlDialog.value) return { command: '', error: '' }
   try {
-    const payload = curlResolveVariables.value
-      ? resolveExecutionPayload(executePayload())
-      : executePayload()
+    const payload = httpExecutionPayload(curlResolveVariables.value ? resolveExecutionPayload : undefined)
     return { command: createCurlCommand(payload, curlShell.value), error: '' }
   } catch (error) {
     return { command: '', error: readableError(error) }
@@ -1670,6 +1739,10 @@ const selectedContextLabel = computed(() => {
 const activeEnvironment = computed(() => {
   return environments.value.find((environment) => String(environment.id) === String(activeEnvironmentId.value)) || null
 })
+watch([grpcFixedWidth, grpcBodyText, activeEnvironmentId, activeEnvironment], () => {
+  grpcFixedWidthPreview.value = null
+  grpcFixedWidthError.value = ''
+}, { deep: true })
 
 const activeEnvironmentVariableCount = computed(() => {
   return (activeEnvironment.value?.variables || []).filter((variable) => variable.key?.trim()).length
@@ -3281,6 +3354,8 @@ function newDraftRequest(options = {}) {
   paramsText.value = ''
   headersText.value = 'Accept=application/json'
   headerRows.value = [newNameValueRow('Accept', 'application/json')]
+  restoreCookieEditor()
+  restoreFixedWidthEditor()
   bodyType.value = 'none'
   bodyText.value = '{\n  "name": "Post Bubi"\n}'
   formDataParts.value = [newFormDataPart()]
@@ -3313,9 +3388,9 @@ async function saveRequest() {
     workspaceStatus.value = 'Request 名稱不可空白'
     return false
   }
-  const fieldRuleError = fieldRuleValidationMessage()
-  if (fieldRuleError) {
-    workspaceStatus.value = fieldRuleError
+  const validationError = fieldRuleValidationMessage() || cookieValidationMessage()
+  if (validationError) {
+    workspaceStatus.value = validationError
     return false
   }
 
@@ -3395,7 +3470,7 @@ async function sendCurrentRequest() {
   cancellationText.value = ''
   preparingRequest.value = true
   try {
-    if (!selectedCollectionId.value || !requestName.value.trim() || fieldRuleValidationMessage()) {
+    if (!selectedCollectionId.value || !requestName.value.trim() || fieldRuleValidationMessage() || cookieValidationMessage()) {
       await saveRequest()
       throw new Error(`Request 未儲存，無法送出：${workspaceStatus.value}`)
     }
@@ -3422,6 +3497,7 @@ async function prepareCurrentFieldRules(increment = 1, useRules = true) {
   const type = requestType.value
   const payload = batchExecutePayloadForRules(useRules)
   const prepared = await prepareFieldRuleDispatch({ type, payload,
+    sourceFixedWidth: type === 'GRPC' ? grpcFixedWidth.value : undefined,
     sourceBody: type === 'GRPC' ? grpcBodyText.value : bodyText.value, increment,
     prepare: (path, request) => apiJson(path, { method: 'POST', body: JSON.stringify(request) }) })
   if (snapshotEditorState() !== state || executionEnvironmentState() !== environmentState) {
@@ -3439,7 +3515,8 @@ function applyPreparedFieldRules(prepared) {
   if (requestType.value === 'GRPC_BUR') {
     grpcBurBasicLabel.value = prepared.basicLabel
     grpcBurPreview.value = prepared.preview
-  } else if (requestType.value === 'GRPC') grpcBodyText.value = prepared.body
+  } else if (requestType.value === 'GRPC' && prepared.fixedWidth) grpcFixedWidth.value = prepared.fixedWidth
+  else if (requestType.value === 'GRPC') grpcBodyText.value = prepared.body
   else bodyText.value = prepared.body
 }
 
@@ -4088,6 +4165,8 @@ function loadHistoryItem(item) {
   paramsText.value = nameValueToText(payload.params)
   headersText.value = nameValueToText(payload.headers)
   headerRows.value = restoreNameValueRows(payload.headers)
+  restoreCookieEditor()
+  restoreFixedWidthEditor()
   bodyType.value = payload.bodyType || 'none'
   bodyText.value = payload.body || ''
   formDataParts.value = restoreFormDataParts(payload.formData)
@@ -4112,6 +4191,7 @@ function editorPayload() {
     paramsText: paramsText.value,
     headersText: nameValueRowsToText(headerRows.value),
     headers: serializeNameValueRows(headerRows.value),
+    ...(requestType.value === 'HTTP' ? { cookies: serializeCookieRows(cookieRows.value) } : {}),
     bodyType: bodyType.value,
     body: bodyText.value,
     formData: cleanFormDataParts(),
@@ -4129,6 +4209,7 @@ function editorPayload() {
     grpcPlaintext: grpcPlaintext.value,
     grpcIgnoreTlsVerification: grpcIgnoreTlsVerification.value,
     grpcEncodePayloadDataBase64: grpcEncodePayloadDataBase64.value,
+    grpcFixedWidth: grpcFixedWidth.value,
     grpcBurHost: grpcBurHost.value,
     grpcBurPort: grpcBurPort.value,
     grpcBurMetadataText: grpcBurMetadataText.value,
@@ -4158,13 +4239,74 @@ function grpcExecutePayload() {
     plaintext: grpcPlaintext.value,
     ignoreTlsVerification: grpcIgnoreTlsVerification.value,
     encodePayloadDataBase64: grpcEncodePayloadDataBase64.value,
+    fixedWidth: grpcFixedWidth.value.enabled ? grpcFixedWidth.value : null,
     fieldRules: fieldRules.value,
     metadata: parseNameValueLines(grpcMetadataText.value),
     protoId: grpcProtoId.value || null,
     serviceName: grpcServiceName.value,
     methodName: grpcMethodName.value,
-    body: grpcBodyText.value,
+    body: grpcFixedWidth.value.enabled ? fixedWidthSourceBody(grpcBodyText.value) : grpcBodyText.value,
     timeoutMillis: timeoutMillis.value,
+  }
+}
+
+function restoreFixedWidthEditor(value) {
+  grpcFixedWidth.value = restoreFixedWidth(value)
+  grpcBodyView.value = grpcFixedWidth.value.enabled ? 'fields' : 'json'
+  grpcFixedWidthPreview.value = null
+  grpcFixedWidthError.value = ''
+}
+
+function toggleGrpcFixedWidth() {
+  grpcBodyView.value = grpcFixedWidth.value.enabled ? 'fields' : 'json'
+  if (grpcFixedWidth.value.enabled) {
+    grpcEncodePayloadDataBase64.value = true
+    grpcBodyText.value = fixedWidthSourceBody(grpcBodyText.value, true)
+  }
+}
+
+async function loadFixedWidthPreset(name) {
+  if (name !== 'z2401' || grpcFixedWidthLoading.value) return
+  if (grpcFixedWidth.value.fields.length && !window.confirm('載入 Z2401 配置會取代目前定長欄位與值，是否繼續？')) return
+  const state = snapshotEditorState()
+  grpcFixedWidthLoading.value = true
+  grpcFixedWidthError.value = ''
+  try {
+    const config = await apiJson('/api/grpc/fixed-width/presets/z2401')
+    if (snapshotEditorState() !== state) throw new Error('測案已變更，未套用配置。')
+    grpcFixedWidth.value = restoreFixedWidth(config)
+    grpcBodyView.value = 'fields'
+    grpcEncodePayloadDataBase64.value = true
+    grpcBodyText.value = fixedWidthSourceBody(grpcBodyText.value, true)
+  } catch (error) {
+    grpcFixedWidthError.value = readableError(error)
+  } finally {
+    grpcFixedWidthLoading.value = false
+  }
+}
+
+async function runFixedWidthAction(action) {
+  if (grpcFixedWidthLoading.value || !grpcFixedWidth.value.enabled) return
+  const state = snapshotEditorState()
+  const environment = executionEnvironmentState()
+  grpcFixedWidthLoading.value = true
+  grpcFixedWidthError.value = ''
+  try {
+    const request = grpcExecutePayload()
+    request.fieldRules = []
+    if (action === 'import-body') request.body = grpcBodyText.value
+    const result = await apiJson(`/api/grpc/fixed-width/${action}`, {
+      method: 'POST', body: JSON.stringify(resolveExecutionPayload(request)),
+    })
+    if (snapshotEditorState() !== state || executionEnvironmentState() !== environment) throw new Error('測案或 Environment 已變更，請重新操作。')
+    if (action === 'import-body') {
+      grpcFixedWidth.value = restoreFixedWidth(result)
+      workspaceStatus.value = '已從 Body 帶入定長欄位（未儲存）'
+    } else grpcFixedWidthPreview.value = result
+  } catch (error) {
+    grpcFixedWidthError.value = readableError(error)
+  } finally {
+    grpcFixedWidthLoading.value = false
   }
 }
 
@@ -4226,9 +4368,7 @@ function batchExecutePayloadForRules(useRules) {
     if (!useRules) payload.fieldRules = []
     return resolveExecutionPayload(payload)
   }
-  const payload = executePayload()
-  if (!useRules) payload.fieldRules = []
-  return resolveExecutionPayload(payload)
+  return httpExecutionPayload(resolveExecutionPayload, useRules)
 }
 
 function batchRequestProperty(payload) {
@@ -4237,8 +4377,8 @@ function batchRequestProperty(payload) {
   return { httpRequest: payload }
 }
 
-function executePayload() {
-  return {
+function httpExecutionPayload(resolve, useRules = true) {
+  return withRequestCookies({
     requestId: selectedRequestId.value,
     method: method.value,
     url: url.value,
@@ -4250,8 +4390,8 @@ function executePayload() {
     timeoutMillis: timeoutMillis.value,
     followRedirects: followRedirects.value,
     ignoreSslVerification: ignoreSslVerification.value,
-    fieldRules: fieldRules.value,
-  }
+    fieldRules: useRules ? fieldRules.value : [],
+  }, cookieRows.value, resolve)
 }
 
 function folderRows(collection) {
@@ -4312,6 +4452,7 @@ function loadPayloadToEditor(payload) {
   paramsText.value = payload.paramsText || ''
   headersText.value = payload.headersText || ''
   headerRows.value = restoreNameValueRows(payload.headers || parseNameValueLines(payload.headersText || ''))
+  restoreCookieEditor(requestType.value === 'HTTP' ? payload.cookies : undefined)
   bodyType.value = payload.bodyType || 'none'
   bodyText.value = payload.body || ''
   formDataParts.value = restoreFormDataParts(payload.formData)
@@ -4329,6 +4470,7 @@ function loadPayloadToEditor(payload) {
   grpcPlaintext.value = payload.grpcPlaintext !== false
   grpcIgnoreTlsVerification.value = payload.grpcIgnoreTlsVerification === true
   grpcEncodePayloadDataBase64.value = payload.grpcEncodePayloadDataBase64 === true
+  restoreFixedWidthEditor(payload.grpcFixedWidth)
   grpcBurHost.value = payload.grpcBurHost || '10.1.11.34'
   grpcBurPort.value = payload.grpcBurPort === undefined || payload.grpcBurPort === null || payload.grpcBurPort === '' ? '50003' : String(payload.grpcBurPort)
   grpcBurMetadataText.value = payload.grpcBurMetadataText || ''
@@ -4553,6 +4695,33 @@ function importRawHeaders() {
 
 function addHeaderRow() {
   headerRows.value.push(newNameValueRow())
+}
+
+function restoreCookieEditor(entries) {
+  cookieValuesVisible.value = false
+  cookieRows.value = Array.isArray(entries) ? entries.flatMap((entry) => {
+    const name = typeof entry?.name === 'string' ? entry.name : ''
+    const value = typeof entry?.value === 'string' ? entry.value : ''
+    return name.trim() || value ? [newNameValueRow(name, value, entry.enabled !== false)] : []
+  }) : []
+}
+
+async function addCookieRow() {
+  const row = newNameValueRow()
+  cookieRows.value.push(row)
+  await nextTick()
+  document.getElementById(`cookie-name-${row.id}`)?.focus()
+}
+
+function removeCookieRow(id) {
+  cookieRows.value = cookieRows.value.filter((row) => row.id !== id)
+  if (!cookieRows.value.length) cookieValuesVisible.value = false
+}
+
+function cookieValidationMessage() {
+  if (requestType.value !== 'HTTP') return ''
+  const index = cookieRowErrors.value.findIndex(Boolean)
+  return index < 0 ? '' : `第 ${index + 1} 筆 Cookie：${cookieRowErrors.value[index]}`
 }
 
 function removeHeaderRow(id) {
