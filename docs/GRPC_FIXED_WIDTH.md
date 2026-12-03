@@ -14,9 +14,11 @@
 
 ## 操作
 
+2026-12-03 已實作：從 Body 帶入可選 UTF-8（預設，既有行為）或 BUR。BUR 將明碼 data 無損轉回 BUR bytes，按欄位 byte 長度切分，再逐欄解碼；檢查整段字串轉碼往返、每欄 BUR bytes 往返及 UTF-8 表示是否可無損輸入。長度、邊界、轉碼或 NUMBER 不合法皆整筆拒絕，不覆寫草稿。Text NUMBER 空白不自動補零；固定 Label 的既有數字／空白 wire 相容政策保留。來源選擇僅作用本次帶入、不保存至測案，不改送出 UTF-8、Batch、CLI、原始 Body 或 charsets；BUR 帶入後的欄位若無法符合 UTF-8 組包長度，預覽與送出仍應明確拒絕。無法由文字證明其與未知原始 bytes 一致，只有字串轉碼往返檢查。詳細驗證與進度記於 DEVELOPMENT_PROGRESS.md。
+
 1. 在一般 gRPC Settings 勾選「UTF-8 定長欄位組包」，同時啟用 Base64；Body 可切換「欄位」與「JSON」。JSON 保留整份 gRPC envelope，data 在執行時由欄位產生。
 2. 先在「電文格式」新增並保存 Text，或從既有測案「另存 Text 格式」；Body 選取已保存的 Text 後，分 Label / Text 填值。欄位值支援 `{{variable}}`；欄位清單可搜尋，顯示起訖 byte，長清單在內容區捲動。格式庫不保存測案值。
-3. 「從 Body 帶入」必須驗證現有 data 的總長、每欄 UTF-8 邊界、NUMBER 格式及小數位，全部正確才更新欄位；不得自動修剪或補整份錯誤電文。只匯入明碼，不嘗試猜測 Base64。
+3. 「從 Body 帶入」選 UTF-8 或 BUR 來源後，驗證現有 data 的總長、選定編碼的欄位邊界與 NUMBER 格式，全部正確才更新欄位；不得自動修剪或補整份錯誤電文。只匯入明碼，不嘗試猜測 Base64。
 4. 預覽只呼叫本機組包 API，不連目標、不寫 History、不預留序號；顯示總 byte 數、每欄位置、原始使用量與補值量，以及組包後 data。
 5. 單次送出沿用「準備 → 更新規則值 → 儲存 → 正式發送」；Batch 沿用預留 N 筆並送出原始快照，停用規則仍會組包。CLI run-grpc 讀取同樣配置。停用定長模式後沿用 JSON 原始 data，不自動把解析過的 Environment 寫回原始 Body。
 

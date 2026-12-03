@@ -650,7 +650,7 @@
             :busy="sending || saving || preparingRequest || batchStarting" :loading="grpcFixedWidthLoading"
             :preview="grpcFixedWidthPreview" :error="grpcFixedWidthError"
             @select-format="selectFixedTextFormat" @manage="openTextFormats(false)" @save-format="openTextFormats(true)" @migrate="migrateFixedLabel" @preview="runFixedWidthAction('preview')"
-            @import-body="runFixedWidthAction('import-body')" @close-preview="grpcFixedWidthPreview = null" />
+            @import-body="runFixedWidthAction('import-body', $event)" @close-preview="grpcFixedWidthPreview = null" />
           <div v-if="requestType === 'GRPC_BUR'" class="bur-composer">
             <div class="bur-body-header">
               <label>GRPC input 參數</label>
@@ -4362,7 +4362,7 @@ async function selectFixedTextFormat(id) {
   finally { grpcFixedWidthLoading.value = false }
 }
 
-async function runFixedWidthAction(action) {
+async function runFixedWidthAction(action, sourceEncoding = 'UTF8') {
   if (grpcFixedWidthLoading.value || !grpcFixedWidth.value.enabled) return
   const state = snapshotEditorState()
   const environment = executionEnvironmentState()
@@ -4372,13 +4372,14 @@ async function runFixedWidthAction(action) {
     const request = grpcExecutePayload()
     request.fieldRules = []
     if (action === 'import-body') request.body = grpcBodyText.value
-    const result = await apiJson(`/api/grpc/fixed-width/${action}`, {
+    const query = action === 'import-body' ? `?sourceEncoding=${encodeURIComponent(sourceEncoding)}` : ''
+    const result = await apiJson(`/api/grpc/fixed-width/${action}${query}`, {
       method: 'POST', body: JSON.stringify(resolveExecutionPayload(request)),
     })
     if (snapshotEditorState() !== state || executionEnvironmentState() !== environment) throw new Error('測案或 Environment 已變更，請重新操作。')
     if (action === 'import-body') {
       grpcFixedWidth.value = restoreFixedWidth(result)
-      workspaceStatus.value = '已從 Body 帶入定長欄位（未儲存）'
+      workspaceStatus.value = `已依 ${sourceEncoding === 'BUR' ? 'BUR' : 'UTF-8'} 從 Body 帶入定長欄位（未儲存）；送出仍使用 UTF-8`
     } else grpcFixedWidthPreview.value = result
   } catch (error) {
     grpcFixedWidthError.value = readableError(error)

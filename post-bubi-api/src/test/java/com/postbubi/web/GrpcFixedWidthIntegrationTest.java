@@ -22,6 +22,7 @@ import com.google.protobuf.DynamicMessage;
 import com.postbubi.cli.HeadlessGrpcCli;
 import com.postbubi.grpc.GrpcFixedWidth;
 import com.postbubi.grpc.GrpcFixedWidthCodec;
+import com.postbubi.grpcbur.BurCodecService;
 import io.grpc.MethodDescriptor;
 import io.grpc.Server;
 import io.grpc.ServerServiceDefinition;
@@ -48,6 +49,7 @@ import org.springframework.http.MediaType;
 class GrpcFixedWidthIntegrationTest {
     @Autowired private TestRestTemplate rest;
     @Autowired private ObjectMapper mapper;
+    @Autowired private BurCodecService bur;
     private Server server;
     private final List<byte[]> received = new CopyOnWriteArrayList<>();
 
@@ -83,6 +85,41 @@ class GrpcFixedWidthIntegrationTest {
 
     @AfterEach
     void stopTarget() throws Exception { server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS); }
+
+    @Test
+    void importsBurTextByOriginalByteBoundariesWithoutChangingUtf8Execution() throws Exception {
+        byte[] name = bur.encode("測試戶名");
+        assertThat(name).hasSize(10);
+        var bytes = new java.io.ByteArrayOutputStream();
+        bytes.write(bur.encode("0".repeat(168)));
+        bytes.write(name);
+        bytes.write(bur.encode(" ".repeat(70)));
+        bytes.write(bur.encode(" ".repeat(14)));
+        assertThat(bytes.size()).isEqualTo(262);
+        String source = bur.decode(bytes.toByteArray());
+        assertThat(bur.encode(source)).isEqualTo(bytes.toByteArray());
+        var fields = new ArrayList<>(new GrpcFixedWidthCodec(mapper).fixedLabel().fields());
+        fields.add(new GrpcFixedWidth.Field("NAME", "名稱", "CHAR", 80, 0, "old"));
+        fields.add(new GrpcFixedWidth.Field("BCSSNO", "帳號", "CHAR", 14, 0, "old"));
+        var config = new GrpcFixedWidth(true, "BUR fixture", fields, GrpcFixedWidthCodec.LABEL_TEXT_LAYOUT, null, null);
+        var request = request(config);
+        request.put("body", mapper.writeValueAsString(mapper.createObjectNode().set("payload", mapper.createObjectNode()
+                .put("charsets", "UTF8").put("format", "TEXT").put("data", source))));
+        assertThat(postError("/api/grpc/fixed-width/import-body", request).path("message").asText()).contains("預期 262 bytes，實際 264 bytes");
+        var imported = post("/api/grpc/fixed-width/import-body?sourceEncoding=BUR", request);
+        assertThat(imported.path("fields").get(44).path("value").asText()).isEqualTo("測試戶名");
+        assertThat(imported.path("fields").get(45).path("value").asText()).isEmpty();
+        assertThat(imported.path("layout").asText()).isEqualTo(GrpcFixedWidthCodec.LABEL_TEXT_LAYOUT);
+        assertThat(request.path("fixedWidth").path("fields").get(44).path("value").asText()).isEqualTo("old");
+        assertThat(received).isEmpty();
+        ((ObjectNode) request.path("fixedWidth").path("fields").get(45)).put("type", "NUMBER");
+        assertThat(postError("/api/grpc/fixed-width/import-body?sourceEncoding=BUR", request).path("message").asText()).contains("BCSSNO", "NUMBER");
+        ((ObjectNode) request.path("fixedWidth").path("fields").get(45)).put("type", "CHAR");
+        ((ObjectNode) request.path("fixedWidth").path("fields").get(44)).put("length", 1);
+        ((ObjectNode) request.path("fixedWidth").path("fields").get(45)).put("length", 93);
+        assertThat(postError("/api/grpc/fixed-width/import-body?sourceEncoding=BUR", request).path("message").asText()).contains("NAME", "BUR");
+        assertThat(postError("/api/grpc/fixed-width/import-body?sourceEncoding=BIG5", request).path("code").asText()).isEqualTo("GRPC_FIXED_WIDTH_SOURCE_ENCODING_INVALID");
+    }
 
     @Test
     void z2401PreviewImportAndSingleExecutionDeliverRawUtf8Bytes() throws Exception {

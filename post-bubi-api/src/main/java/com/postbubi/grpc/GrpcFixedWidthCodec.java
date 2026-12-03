@@ -12,10 +12,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Arrays;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.postbubi.fieldrule.FieldRule;
+import com.postbubi.grpcbur.BurCodecService;
 import com.postbubi.web.dto.GrpcExecuteRequest;
 import com.postbubi.web.error.ApiException;
 import org.springframework.http.HttpStatus;
@@ -80,21 +82,46 @@ public final class GrpcFixedWidthCodec {
     }
 
     public GrpcFixedWidth inspect(GrpcExecuteRequest request, String body) {
+        return inspect(request, body, null);
+    }
+
+    public GrpcFixedWidth inspect(GrpcExecuteRequest request, String body, BurCodecService bur) {
         List<Range> ranges = layout(request.fixedWidth());
         ObjectNode root = envelope(withBody(request, body));
         if (!root.path("payload").path("data").isTextual()) throw invalid("data", "Body 必須包含明碼字串 payload.data。");
-        byte[] bytes = utf8(root.path("payload").path("data").textValue(), "data");
+        String source = root.path("payload").path("data").textValue();
+        utf8(source, "data");
+        byte[] bytes;
+        if (bur == null) bytes = utf8(source, "data");
+        else {
+            try {
+                bytes = bur.encode(source);
+                if (!source.equals(bur.decode(bytes))) throw invalid("data", "文字無法無損往返 BUR 轉碼。");
+            } catch (ApiException exception) {
+                if ("GRPC_FIXED_WIDTH_INVALID".equals(exception.getCode())) throw exception;
+                throw invalid("data", "無法無損轉成 BUR，請檢查字元與 CodeTable。");
+            }
+        }
         int expected = ranges.get(ranges.size() - 1).end();
         if (bytes.length != expected) throw invalid("data", "預期 " + expected + " bytes，實際 " + bytes.length + " bytes；不會自動修剪或補值。");
         List<GrpcFixedWidth.Field> fields = new ArrayList<>();
         for (Range range : ranges) {
             String value;
             try {
+                if (bur != null) {
+                    byte[] part = Arrays.copyOfRange(bytes, range.start(), range.end());
+                    value = bur.decode(part);
+                    if (!Arrays.equals(part, bur.encode(value))) throw invalid(range.field().key(), "BUR 欄位邊界或轉碼無法無損還原。");
+                } else {
                 value = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                         .onUnmappableCharacter(CodingErrorAction.REPORT)
                         .decode(ByteBuffer.wrap(bytes, range.start(), range.width())).toString();
+                }
             } catch (CharacterCodingException exception) {
                 throw invalid(range.field().key(), "欄位邊界切開 UTF-8 字元。");
+            } catch (ApiException exception) {
+                if ("GRPC_FIXED_WIDTH_INVALID".equals(exception.getCode())) throw exception;
+                throw invalid(range.field().key(), "BUR 欄位邊界或轉碼失敗。");
             }
             if ("NUMBER".equals(range.field().type())) {
                 if (labelRange(request.fixedWidth(), range) && rawLabelNumber(value, range.width())) {

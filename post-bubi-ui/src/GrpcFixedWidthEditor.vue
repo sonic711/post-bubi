@@ -10,7 +10,10 @@
       <button class="icon-action-button" type="button" title="另存 Text 格式" aria-label="另存 Text 格式" :disabled="!modelValue.fields.length" @click="$emit('save-format')"><BookPlus :size="17" /></button>
       <span class="value-format-size">{{ total }} bytes</span>
       <button v-if="canMigrate" class="icon-action-button" type="button" title="拆分固定 Label" aria-label="拆分固定 Label" @click="$emit('migrate')"><Split :size="17" /></button>
-      <button class="icon-action-button" type="button" title="從 Body 帶入" aria-label="從 Body 帶入定長欄位" @click="$emit('import-body')"><Import :size="17" /></button>
+      <div class="fixed-import-control">
+        <select v-model="sourceEncoding" aria-label="Body 帶入來源編碼" title="僅影響從 Body 帶入的切欄編碼；送出仍使用 UTF-8"><option value="UTF8">UTF-8</option><option value="BUR">BUR</option></select>
+        <button class="icon-action-button" type="button" title="從 Body 帶入" aria-label="從 Body 帶入定長欄位" @click="$emit('import-body', sourceEncoding)"><Import :size="17" /></button>
+      </div>
       <button class="icon-action-button" type="button" title="預覽組包" aria-label="預覽定長組包" @click="$emit('preview')"><LoaderCircle v-if="loading" :size="17" class="spin" /><Eye v-else :size="17" /></button>
     </div>
     <p v-if="error" class="fixed-width-error" role="alert">{{ error }}</p>
@@ -40,7 +43,7 @@ import { BookPlus, ChevronRight, Eye, Import, LoaderCircle, LockKeyhole, Search,
 import { fixedWidthRanges, LABEL_TEXT_LAYOUT, textFormatOption } from './fixed-width.mjs'
 const props = defineProps({ modelValue: { type: Object, required: true }, formats: { type: Array, default: () => [] }, busy: Boolean, loading: Boolean, error: String, preview: Object })
 const emit = defineEmits(['update:modelValue', 'select-format', 'manage', 'save-format', 'migrate', 'preview', 'import-body', 'close-preview'])
-const search = ref(''), previewSection = ref(null)
+const search = ref(''), previewSection = ref(null), sourceEncoding = ref('UTF8')
 const ranges = computed(() => fixedWidthRanges(props.modelValue.fields))
 const total = computed(() => ranges.value.at(-1)?.end || 0)
 const selection = computed(() => textFormatOption(props.modelValue, props.formats))
